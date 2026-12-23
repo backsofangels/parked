@@ -247,7 +247,7 @@ pub(crate) fn count(n: usize, noun: &str) -> String {
 }
 
 /// `ReentrantLock` for `java.util.concurrent.locks.ReentrantLock$NonfairSync`
-fn short(class: &str) -> &str {
+pub(crate) fn short(class: &str) -> &str {
     let name = class.rsplit('.').next().unwrap_or(class);
     name.strip_suffix("$NonfairSync").or_else(|| name.strip_suffix("$FairSync")).unwrap_or(name)
 }
@@ -340,7 +340,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     found
 }
 
-fn h_percent(usage: &Usage) -> u64 {
+pub(crate) fn h_percent(usage: &Usage) -> u64 {
     usage.used * 100 / usage.total
 }
 

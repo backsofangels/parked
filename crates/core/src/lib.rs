@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod compare;
 mod hotspot;
 mod javacore;
+pub mod report;
 pub mod session;
 
 use serde::Serialize;

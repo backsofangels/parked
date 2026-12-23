@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use dump_core::report::report;
 use dump_core::session::{Failure, Session};
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard};
@@ -71,11 +72,22 @@ fn compare(app: State<App>, ids: Vec<usize>) -> Result<Response, String> {
     json(&app.session().compare(&ids))
 }
 
+/// Asks where to save the report and returns the path, or nothing when cancelled.
+#[tauri::command(async)]
+fn export_report(handle: AppHandle, app: State<App>, ids: Vec<usize>) -> Result<Option<String>, String> {
+    let picked = handle.dialog().file().set_title("Save report").set_file_name("thread-dump-report.html").add_filter("HTML", &["html"]).blocking_save_file();
+    let Some(file) = picked else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    let html = report(&app.session().selection(&ids));
+    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![startup, open_paths, open_dialog, close_dump, thread, search, compare])
+        .invoke_handler(tauri::generate_handler![startup, open_paths, open_dialog, close_dump, thread, search, compare, export_report])
         .run(tauri::generate_context!())
         .expect("the application window could not be created");
 }
