@@ -33,10 +33,10 @@ To build a Windows installer, install the Tauri command line with
 `cargo install tauri-cli`, then run `cargo tauri build` in `crates/app`.
 
 GitHub Actions builds the same programs and the installer on every push to `main` and
-`develop`, and for every tag such as `v1.2.3`. Download them from the page of the run.
-A tag gives `Parked-v1.2.3.exe` and `Parked-v1.2.3-setup.exe`, with that version inside;
-other builds are called `Parked-dev-` and the commit. The files are not signed, so
-Windows SmartScreen may warn about them.
+`develop`, and for every tag such as `v1.2.3`. A tag also creates a GitHub release with
+`Parked-v1.2.3.exe` and `Parked-v1.2.3-setup.exe`, which have that version inside.
+Other builds are called `Parked-dev-` and the commit; download them from the page of
+the run. The files are not signed, so Windows SmartScreen may warn about them.
 
 ## Report without a window
 

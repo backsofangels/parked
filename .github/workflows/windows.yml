@@ -17,12 +17,15 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      name: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@v7
 
       # A tag v1.2.3 gives Parked-v1.2.3 and puts 1.2.3 in the program and its installer.
       # Any other build is named after its commit, so it cannot pass for a release.
       - name: Choose the name
+        id: name
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "NAME=Parked-$GITHUB_REF_NAME" >> "$GITHUB_ENV"
@@ -31,6 +34,7 @@ jobs:
             echo "NAME=Parked-dev-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
             echo "CONFIG={}" >> "$GITHUB_ENV"
           fi
+          grep ^NAME= "$GITHUB_ENV" | sed s/NAME/name/ >> "$GITHUB_OUTPUT"
 
       - name: Test
         run: cargo test --workspace --locked
@@ -54,3 +58,22 @@ jobs:
           name: ${{ env.NAME }}
           path: dist/
           if-no-files-found: error
+
+  # Apart from the build, so that only this job can write to the repository.
+  release:
+    needs: build
+    if: startsWith(needs.build.outputs.name, 'Parked-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Parked $GITHUB_REF_NAME" --generate-notes
