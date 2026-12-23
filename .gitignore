@@ -1,7 +1,14 @@
 /target
+/crates/app/gen/
+
+# Dumps and reports opened from here can hold passwords from environment variables.
+/javacore*
+/*.html
+
 /.impeccable/review/
 /.impeccable/questions/
 /.impeccable/mocks/
 /.impeccable/reference/
 /.impeccable/config.local.json
-/crates/app/gen/
+/.impeccable/hook.cache.json
+/.impeccable/hook.pending.json
