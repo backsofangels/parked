@@ -16,7 +16,7 @@ export async function inspector(panel) {
 }
 
 function header(t) {
-  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.state_text)));
+  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.raw_state ? t.state_text : "State not given")));
 }
 
 /** The same thread in every compared dump: colour is severity, a joined edge is the same stack. */

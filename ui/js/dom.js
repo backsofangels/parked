@@ -72,7 +72,7 @@ export function frame(method) {
 /** Lets a long stack line break between names instead of inside them. */
 export function breakable(text) {
   const end = text.includes("(") ? text.indexOf("(") : text.length;
-  const parts = [...text.slice(0, end).split(/(?<=[./@])/), text.slice(end)];
+  const parts = [...text.slice(0, end).split(/(?<=[./@])/), ...text.slice(end).split(/(?<=:)(?=0x)/)];
   return parts.flatMap((p, i) => (i ? [h("wbr"), p] : [p]));
 }
 
