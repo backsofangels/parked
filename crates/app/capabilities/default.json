@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The main window only listens for events; files are read by the Rust side.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
