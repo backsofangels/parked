@@ -32,6 +32,10 @@ To build the programs, run `cargo build --release`. They are in `target/release`
 To build a Windows installer, install the Tauri command line with
 `cargo install tauri-cli`, then run `cargo tauri build` in `crates/app`.
 
+GitHub Actions builds the same programs and the installer on every push to `main` and
+`develop`. Download `dump-analyzer-windows` from the page of the run. The files are
+not signed, so Windows SmartScreen may warn about them.
+
 ## Report without a window
 
 ```
@@ -39,9 +43,9 @@ dump-report javacore1.txt javacore2.txt report.html
 ```
 
 This writes one HTML file that needs no other files. **Export report** in the
-application writes the same report for the dumps ticked in Compare. The command exits with 0 when every file is in
-the report, 1 when a file could not be read or the report could not be written, and
-2 when the arguments are wrong.
+application writes the same report for the dumps ticked in Compare. The command
+exits with 0 when every file is in the report, 1 when a file could not be read or
+the report could not be written, and 2 when the arguments are wrong.
 
 ## Limits
 
