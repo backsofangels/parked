@@ -66,6 +66,7 @@ export function frame(method) {
   if (!method) return "No Java stack";
   const text = shortMethod(method);
   const dot = text.lastIndexOf(".") + 1;
+  if (dot < 5) return h("span.value", { title: method }, text); // nothing worth shortening
   return h("span.value.cut", { title: method }, h("span", null, text.slice(0, dot)), h("span", null, text.slice(dot)));
 }
 

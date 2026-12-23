@@ -147,7 +147,7 @@ export const counts = (d) => {
 const miniStrip = (n) => h("span.mini", { "aria-hidden": "true" }, SEVERITIES.map(([s]) => n[s] > 0 && h(`i.${s}`, { vars: { "flex-grow": n[s] } })));
 
 export const clock = (d) => d.time?.slice(11) ?? "No time";
-const manyDays = () => new Set(state.dumps.map((d) => d.time?.slice(0, 10))).size > 1;
+const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
 
 function renderRail() {
   fill(
@@ -165,7 +165,8 @@ function renderRail() {
           h(
             "button.dump",
             { "data-key": `dump-${d.id}`, "aria-current": d.id === state.current && "true", title: d.path, onclick: () => choose(d.id) },
-            h("b", null, manyDays() && d.time ? d.time : clock(d)),
+            h("b", null, clock(d)),
+            manyDays() && d.time && h("span", null, d.time.slice(0, 10)),
             h("span.file", null, d.label),
             h("span", null, plural(d.threads.length, "thread")),
             miniStrip(n),
