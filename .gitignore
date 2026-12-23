@@ -4,3 +4,4 @@
 /.impeccable/mocks/
 /.impeccable/reference/
 /.impeccable/config.local.json
+/crates/app/gen/

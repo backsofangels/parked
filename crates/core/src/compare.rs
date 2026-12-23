@@ -135,8 +135,8 @@ fn suspect(dumps: &[(&Dump, &Analysis)], row: &ThreadRow) -> Option<&'static str
         return None;
     }
     Some(match (last.severity, row.cpu_delta_ms) {
-        (Severity::Runnable, Some(cpu)) if cpu > 0.0 => "Running the same code, using CPU",
-        (Severity::Runnable, Some(_)) => "Runnable at the same frame, using no CPU",
+        (Severity::Runnable, Some(cpu)) if cpu > 0.0 => "Busy in the same code",
+        (Severity::Runnable, Some(_)) => "Runnable, but using no CPU",
         (Severity::Runnable, None) => "Runnable at the same frame",
         _ => "Waiting at the same frame",
     })
