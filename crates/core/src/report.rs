@@ -163,7 +163,10 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     }
     for f in &analysis.findings {
         *out += &format!("<h4>{}</h4><p>{}</p>", Text(&f.title), Text(&f.detail));
-        if !f.threads.is_empty() {
+        if let Some(holder) = f.holder {
+            let blocked: Vec<usize> = f.threads.iter().copied().filter(|t| *t != holder).collect();
+            *out += &format!("<p>Holds the lock: {}. Blocked: {}</p>", link(holder), links(&blocked));
+        } else if !f.threads.is_empty() {
             *out += &format!("<p>{}</p>", links(&f.threads));
         }
     }
@@ -208,7 +211,7 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
         // Browsers open a closed <details> when a link leads to something inside it.
         let top = Text(short_method(t.top_method().unwrap_or_default()));
         *out += &format!("<details><summary>{} {} <span class=\"value\">{top}</span></summary>", tag(analysis.severity[i]), Text(&t.name));
-        *out += &format!("<p id=\"d{d}-t{i}\">State: {}, native ID <span class=\"value\">{}</span></p>", Text(if t.raw_state.is_empty() { "not given" } else { &t.raw_state }), Text(&t.native_id));
+        *out += &format!("<p id=\"d{d}-t{i}\">State: {}, native ID <span class=\"value\">{}</span></p>", Text(t.state_text()), Text(&t.native_id));
         if stack.is_empty() { *out += "</details>\n" } else { *out += &format!("<pre>{}</pre></details>\n", Text(stack.join("\n"))) }
     }
     *out += "</section>\n";

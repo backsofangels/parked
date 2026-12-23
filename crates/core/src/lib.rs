@@ -132,6 +132,15 @@ impl Thread {
         self.stack.iter().filter(|l| l.kind == LineKind::Frame).map(|l| l.text.as_str())
     }
 
+    /// The state as the dump words it, with the letters of a javacore explained.
+    pub fn state_text(&self) -> String {
+        match self.raw_state.len() {
+            0 => "not given".into(),
+            1 | 2 => format!("{} ({})", self.raw_state, format!("{:?}", self.state).to_lowercase()),
+            _ => self.raw_state.clone(),
+        }
+    }
+
     /// `package.Class.method` of the top Java frame.
     pub fn top_method(&self) -> Option<&str> {
         self.frames().next().map(method)

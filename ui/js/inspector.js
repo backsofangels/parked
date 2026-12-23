@@ -1,6 +1,6 @@
 import * as api from "./api.js";
 import { clock, cellOf, compared, dump, pick, renderInspector, state, tag, threadButton } from "./app.js";
-import { SEVERITY, bytes, duration, fill, h, icon, shortClass } from "./dom.js";
+import { SEVERITY, breakable, bytes, duration, fill, h, icon, shortClass } from "./dom.js";
 
 const JDK = /^(java|javax|jdk|sun|com\.sun|com\.ibm|openj9)\./;
 
@@ -16,7 +16,7 @@ export async function inspector(panel) {
 }
 
 function header(t) {
-  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.raw_state || "State not given")));
+  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.state_text)));
 }
 
 /** The same thread in every compared dump: colour is severity, a joined edge is the same stack. */
@@ -74,8 +74,8 @@ function stack(t) {
   const copy = h("button.copy", { "data-key": "copy", onclick: () => copyText(copy, t.source) }, icon("copy"), "Copy");
   const lines = t.stack.map((l) =>
     l.kind === "frame"
-      ? h("li", { class: JDK.test(l.text) ? "jdk" : "app" }, l.text)
-      : h(`li.${l.kind}`, null, l.text),
+      ? h("li", { class: JDK.test(l.text) ? "jdk" : "app" }, breakable(l.text))
+      : h(`li.${l.kind}`, null, breakable(l.text)),
   );
   return h(
     "div.stack",

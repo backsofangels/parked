@@ -8,6 +8,7 @@ const ICONS = {
   back: "M20 7v5a4 4 0 0 1-4 4H4M9 11l-5 5 5 5",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20",
+  warning: "M12 4L2.5 20h19zM12 10v5M12 17.5v.1",
   report: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M14 3v5h5",
   up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
@@ -59,6 +60,21 @@ export function fill(el, ...children) {
 
 /** Names in a pool differ at the end, so a long name is cut in the middle. */
 export const cut = (name) => (name.length < 16 ? name : h("span.cut", { title: name }, h("span", null, name.slice(0, -8)), h("span", null, name.slice(-8))));
+
+/** Class.method where a lack of space shortens the class first. */
+export function frame(method) {
+  if (!method) return "No Java stack";
+  const text = shortMethod(method);
+  const dot = text.lastIndexOf(".") + 1;
+  return h("span.value.cut", { title: method }, h("span", null, text.slice(0, dot)), h("span", null, text.slice(dot)));
+}
+
+/** Lets a long stack line break between names instead of inside them. */
+export function breakable(text) {
+  const end = text.includes("(") ? text.indexOf("(") : text.length;
+  const parts = [...text.slice(0, end).split(/(?<=[./@])/), text.slice(end)];
+  return parts.flatMap((p, i) => (i ? [h("wbr"), p] : [p]));
+}
 
 export const plural = (n, noun) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
 

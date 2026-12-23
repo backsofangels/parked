@@ -30,6 +30,15 @@ fn links_lead_to_threads_in_the_report() {
 }
 
 #[test]
+fn names_lock_roles_and_explains_state_letters() {
+    let html = build(&["openj9-1.txt"]);
+    assert!(html.contains("State: B (blocked)"));
+    let roles = html.split("Holds the lock: ").nth(1).unwrap().split("</p>").next().unwrap();
+    let (holder, blocked) = roles.split_once(". Blocked: ").unwrap();
+    assert!(holder.contains("cache-loader") && blocked.contains("cache-reader") && !blocked.contains("cache-loader"));
+}
+
+#[test]
 fn one_dump_has_no_comparison() {
     assert!(!build(&["hotspot21-plain.txt"]).contains("Hang suspects"));
 }

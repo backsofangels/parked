@@ -49,6 +49,8 @@ pub struct Finding {
     pub title: String,
     pub detail: String,
     pub threads: Vec<usize>,
+    /// The one of `threads` that holds what the others need.
+    pub holder: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -263,7 +265,7 @@ pub(crate) fn is_jdk(frame: &str) -> bool {
 
 fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<Finding> {
     let mut found = Vec::new();
-    let mut add = |level, title: String, detail: String, threads| found.push(Finding { level, title, detail, threads });
+    let mut add = |level, holder, title: String, detail: String, threads| found.push(Finding { level, holder, title, detail, threads });
     let name = |i: usize| dump.threads[i].name.as_str();
     let waiters = waiters(dump);
 
@@ -281,22 +283,22 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             n => format!(" {} stuck behind them.", if n == 1 { "1 more thread is".into() } else { format!("{n} more threads are") }),
         };
         let title = format!("Deadlock: {} wait for each other", count(cycle.len(), "thread"));
-        add(Level::Critical, title, format!("{}.{queue}", steps.join("; ")), cycle.clone());
+        add(Level::Critical, None, title, format!("{}.{queue}", steps.join("; ")), cycle.clone());
     }
     // The JVM can see cycles that the thread list does not explain.
     if dump.jvm_deadlocks.len() > deadlocks.len() {
         for names in &dump.jvm_deadlocks {
             let threads: Vec<usize> = names.iter().filter_map(|n| dump.unique_name(n)).collect();
             if !deadlocks.iter().any(|c| threads.iter().any(|t| c.contains(t))) {
-                add(Level::Critical, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), threads);
+                add(Level::Critical, None, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), threads);
             }
         }
     }
     if let Some(cause) = &dump.cause {
         if cause.contains("OutOfMemoryError") {
-            add(Level::Critical, "The JVM ran out of memory".into(), cause.clone(), vec![]);
+            add(Level::Critical, None, "The JVM ran out of memory".into(), cause.clone(), vec![]);
         } else if cause.contains("\"gpf\"") || cause.contains("\"abort\"") {
-            add(Level::Critical, "The JVM crashed".into(), cause.clone(), vec![]);
+            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), vec![]);
         }
     }
 
@@ -311,15 +313,15 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let doing = application_method(t).map_or("It shows no Java stack.".into(), |m| format!("It is {} in {m}.", describe(t.state)));
         let mut threads = vec![i];
         threads.extend(&stuck);
-        add(Level::Warning, format!("{} holds back {}", t.name, count(stuck.len(), "thread")), doing, threads);
+        add(Level::Warning, Some(i), format!("{} holds back {}", t.name, count(stuck.len(), "thread")), doing, threads);
     }
     for m in monitors.iter().filter(|m| m.owner.thread().is_none() && !m.blocked.is_empty()) {
         let title = format!("No visible owner for {}, needed by {}", short(&m.lock.class), count(m.blocked.len(), "thread"));
-        add(Level::Warning, title, "The dump does not say who holds this lock.".into(), m.blocked.clone());
+        add(Level::Warning, None, title, "The dump does not say who holds this lock.".into(), m.blocked.clone());
     }
     if let Some(heap) = dump.heap.as_ref().filter(|h| h.total > 0 && h.used * 10 >= h.total * 9) {
         let title = format!("Java heap is {}% full", h_percent(heap));
-        add(Level::Warning, title, "Measured against the memory committed now, not against -Xmx.".into(), vec![]);
+        add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), vec![]);
     }
 
     if !dump.shows_synchronizers {
@@ -328,13 +330,13 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             .collect();
         if !threads.is_empty() {
             let title = format!("Unknown lock owner for {} waiting on java.util.concurrent", count(threads.len(), "thread"));
-            add(Level::Note, title, "Take the dump with jstack -l to see the owners.".into(), threads);
+            add(Level::Note, None, title, "Take the dump with jstack -l to see the owners.".into(), threads);
         }
     }
     let old = ["J2RE 5", "J2RE 1.5", "J2RE 6", "JRE 1.6"].iter().any(|v| dump.jvm.contains(v));
     if dump.format == Format::Javacore && old {
         let detail = "Old IBM JVMs pause threads before writing the javacore and print CW for threads that were running.";
-        add(Level::Note, "Waiting threads may have been running".into(), detail.into(), vec![]);
+        add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), vec![]);
     }
     found.sort_by_key(|f| f.level);
     found

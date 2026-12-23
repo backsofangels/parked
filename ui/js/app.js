@@ -217,7 +217,7 @@ function renderNotice() {
     ? h("div", null, h("b", null, `${plural(failures.length, "file")} could not be opened`), failures.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message)))
     : message && h("p", null, message.text);
   $("notice").className = failures.length ? "error" : (message?.kind ?? "");
-  fill($("notice"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
+  fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
 }
 
 let stripFor = null;
