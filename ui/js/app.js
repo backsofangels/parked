@@ -189,7 +189,7 @@ async function include(id, on) {
 
 async function report() {
   try {
-    const path = await api.exportReport([]);
+    const path = await api.exportReport(compared().map((d) => d.id));
     if (path) state.message = { kind: "done", text: `Report saved to ${path}` };
   } catch (error) {
     state.message = { kind: "error", text: `The report was not saved: ${error}` };

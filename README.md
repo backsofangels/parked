@@ -39,7 +39,7 @@ dump-report javacore1.txt javacore2.txt report.html
 ```
 
 This writes one HTML file that needs no other files. **Export report** in the
-application writes the same report. The command exits with 0 when every file is in
+application writes the same report for the dumps ticked in Compare. The command exits with 0 when every file is in
 the report, 1 when a file could not be read or the report could not be written, and
 2 when the arguments are wrong.
 

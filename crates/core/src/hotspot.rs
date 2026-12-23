@@ -155,10 +155,10 @@ fn thread_line(t: &mut Thread, line: &str) {
             t.hold(lock);
         }
         return;
-    } else if note.starts_with("waiting to lock") || note.starts_with("waiting to re-lock") {
+    } else if note.starts_with("waiting to lock") {
         WaitKind::Enter
-    } else if note.starts_with("waiting on") {
-        // Notified, now queueing to get the monitor back.
+    } else if note.starts_with("waiting on") || note.starts_with("waiting to re-lock in wait()") {
+        // Blocked means notified, now queueing to get the monitor back.
         if t.state == State::Blocked { WaitKind::Enter } else { WaitKind::Notify }
     } else if note.starts_with("parking to wait for") {
         WaitKind::Park
@@ -230,5 +230,25 @@ mod tests {
         let d = parse("x", text).remove(0);
         assert!(d.threads[0].holds.is_empty());
         assert_eq!(d.threads[0].waiting.as_ref().unwrap().owner, Owner::Unowned);
+    }
+
+    #[test]
+    fn the_monitor_of_a_waiting_thread_belongs_to_whoever_took_it() {
+        let forms = [
+            "\t- waiting on <0x0a> (a L)\n\tat a.B.c(B.java:1)\n\t- locked <0x0a> (a L)\n",
+            "\t- waiting on <no object reference available>\n\tat a.B.c(B.java:1)\n\t- waiting to re-lock in wait() <0x0a> (a L)\n",
+        ];
+        for form in forms {
+            for (state, kind) in [("WAITING", WaitKind::Notify), ("BLOCKED", WaitKind::Enter)] {
+                let text = format!(
+                    "\"w\" #1 prio=5 tid=0x01 nid=0x1 in Object.wait() [0x2]\n   java.lang.Thread.State: {state} (on object monitor)\n\tat java.lang.Object.wait(Native Method)\n{form}\n\"b\" #2 prio=5 tid=0x02 nid=0x2 waiting for monitor entry [0x3]\n   java.lang.Thread.State: BLOCKED (on object monitor)\n\tat a.B.d(B.java:2)\n\t- waiting to lock <0x0a> (a L)\n"
+                );
+                let d = parse("x", &text).remove(0);
+                assert!(d.threads[0].holds.is_empty(), "{state} {form}");
+                assert_eq!(d.threads[0].waiting.as_ref().unwrap().kind, kind, "{state} {form}");
+                assert_eq!(d.threads[1].waiting.as_ref().unwrap().owner, Owner::Unknown, "{state} {form}");
+                assert!(crate::analysis::analyze(&d).findings.iter().all(|f| !f.title.starts_with("Deadlock")), "{state} {form}");
+            }
+        }
     }
 }

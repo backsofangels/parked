@@ -175,8 +175,8 @@ fn lock_line(dump: &mut Dump, locks: &mut Locks, deadlock_open: &mut bool, tag: 
             let (left, owner) = rest.rsplit_once("): ").unwrap_or((rest, ""));
             let (name, id) = left.rsplit_once(" (").unwrap_or((left, ""));
             let class = name.strip_suffix(" lock").unwrap_or(name);
-            // The thread writing the javacore holds these, so any queue here is an artifact.
-            if ["VM thread list", "VM monitor table"].contains(&class) {
+            // Writing the javacore takes the first two and halts running threads on the third.
+            if ["VM thread list", "VM monitor table", "Thread public flags mutex"].contains(&class) {
                 locks.current = None;
                 return;
             }
