@@ -1,5 +1,5 @@
 ---
-name: Dump Analyzer
+name: Parked
 description: A triage tag for Java thread dumps, with every thread sorted by severity.
 colors:
   shell: "#14305c"
@@ -148,13 +148,13 @@ components:
     backgroundColor: "{colors.selected}"
 ---
 
-# Design System: Dump Analyzer
+# Design System: Parked
 
 ## Overview
 
 **Creative North Star: "The Triage Tag"**
 
-A triage tag is the card tied to a casualty. It has solid colour bands, and the bands are torn off to show how urgent the case is. Dump Analyzer treats threads the same way. Every thread arrives sorted by severity, and the severity bands are the loudest thing in the window.
+A triage tag is the card tied to a casualty. It has solid colour bands, and the bands are torn off to show how urgent the case is. Parked treats threads the same way. Every thread arrives sorted by severity, and the severity bands are the loudest thing in the window.
 
 Everything around the bands stays quiet. A deep blue shell holds the open dumps. The rest is white card, dark printed labels, and thin lines. The layout is dense, because a dump can hold thousands of threads, and the text is chosen so that similar characters are easy to tell apart.
 

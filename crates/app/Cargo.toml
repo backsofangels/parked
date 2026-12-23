@@ -1,5 +1,5 @@
 [package]
-name = "dump-analyzer"
+name = "parked"
 description = "Desktop analyzer for Java thread dumps"
 version.workspace = true
 edition.workspace = true

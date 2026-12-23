@@ -630,18 +630,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dump-analyzer"
-version = "0.1.0"
-dependencies = [
- "dump-core",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
 name = "dump-core"
 version = "0.1.0"
 dependencies = [
@@ -2013,6 +2001,18 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
+]
+
+[[package]]
+name = "parked"
+version = "0.1.0"
+dependencies = [
+ "dump-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
 ]
 
 [[package]]
