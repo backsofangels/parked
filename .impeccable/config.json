@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "ui/app.css"
+        ],
+        "createdAt": "2026-12-23T22:58:04.635Z",
+        "reason": "Claude decided: the only match is #tabs button, which has border-radius 0; the 3px line is a flat tab underline"
+      }
+    ]
+  }
+}
