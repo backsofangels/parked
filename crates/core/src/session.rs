@@ -1,0 +1,216 @@
+//! The set of open dumps, in time order, and the answers the interface asks for.
+
+use crate::analysis::{Analysis, Severity, analyze};
+use crate::compare::{Comparison, compare};
+use crate::*;
+use std::sync::Arc;
+
+struct Entry {
+    id: usize,
+    dump: Dump,
+    analysis: Analysis,
+    /// Whole source file, shared by the dumps it holds.
+    text: Arc<str>,
+}
+
+#[derive(Default)]
+pub struct Session {
+    entries: Vec<Entry>,
+    next: usize,
+}
+
+/// A thread without its stack: enough for lists with thousands of rows.
+#[derive(Serialize)]
+pub struct ThreadRow<'a> {
+    name: &'a str,
+    severity: Severity,
+    state: State,
+    raw_state: &'a str,
+    native_id: &'a str,
+    daemon: bool,
+    cpu_ms: Option<f64>,
+    allocated: Option<u64>,
+    top: Option<&'a str>,
+    waiting: Option<&'a Wait>,
+    holds: usize,
+}
+
+#[derive(Serialize)]
+pub struct DumpView<'a> {
+    id: usize,
+    label: &'a str,
+    path: &'a str,
+    format: Format,
+    time: &'a Option<String>,
+    jvm: &'a str,
+    cause: &'a Option<String>,
+    info: &'a [(String, String)],
+    arguments: &'a [String],
+    heap: &'a Option<Usage>,
+    segments: &'a [Usage],
+    native_memory: &'a [MemoryNode],
+    gc_events: &'a [GcEvent],
+    shows_synchronizers: bool,
+    threads: Vec<ThreadRow<'a>>,
+    analysis: &'a Analysis,
+}
+
+#[derive(Serialize)]
+pub struct ThreadView<'a> {
+    #[serde(flatten)]
+    thread: &'a Thread,
+    severity: Severity,
+    /// The thread exactly as the file shows it.
+    source: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Failure {
+    pub path: String,
+    pub message: String,
+}
+
+impl Session {
+    /// Opens files; one unreadable file does not stop the others.
+    pub fn open(&mut self, paths: &[String]) -> Vec<Failure> {
+        let mut failures = Vec::new();
+        for path in paths {
+            if self.entries.iter().any(|e| e.dump.path == *path) {
+                continue;
+            }
+            match std::fs::read(path) {
+                Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}") }),
+                Ok(bytes) => {
+                    if !self.add(path, &decode(&bytes)) {
+                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file.".into() });
+                    }
+                }
+            }
+        }
+        failures
+    }
+
+    fn add(&mut self, path: &str, text: &str) -> bool {
+        let dumps = parse(path, text);
+        let found = !dumps.is_empty();
+        let text: Arc<str> = text.into();
+        for dump in dumps {
+            let analysis = analyze(&dump);
+            self.entries.push(Entry { id: self.next, dump, analysis, text: text.clone() });
+            self.next += 1;
+        }
+        self.entries.sort_by_key(|e| (e.dump.at, e.id));
+        found
+    }
+
+    pub fn close(&mut self, id: usize) {
+        self.entries.retain(|e| e.id != id);
+    }
+
+    fn entry(&self, id: usize) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    pub fn dumps(&self) -> Vec<DumpView<'_>> {
+        self.entries.iter().map(view).collect()
+    }
+
+    /// Dumps and analyses in time order; every open dump when `ids` is empty.
+    pub fn selection(&self, ids: &[usize]) -> Vec<(&Dump, &Analysis)> {
+        self.entries.iter().filter(|e| ids.is_empty() || ids.contains(&e.id)).map(|e| (&e.dump, &e.analysis)).collect()
+    }
+
+    pub fn compare(&self, ids: &[usize]) -> Comparison {
+        compare(&self.selection(ids))
+    }
+
+    pub fn thread(&self, id: usize, index: usize) -> Option<ThreadView<'_>> {
+        let e = self.entry(id)?;
+        let thread = e.dump.threads.get(index)?;
+        let (first, last) = thread.lines;
+        let source: Vec<&str> = e.text.lines().skip(first - 1).take(last + 1 - first).collect();
+        Some(ThreadView { thread, severity: e.analysis.severity[index], source: source.join("\n") })
+    }
+
+    /// Threads whose name, stack, or locks contain the text, ignoring case.
+    pub fn search(&self, id: usize, query: &str) -> Vec<usize> {
+        let query = query.to_lowercase();
+        let hit = |s: &str| s.to_lowercase().contains(&query);
+        let Some(e) = self.entry(id) else { return Vec::new() };
+        let matches = |t: &Thread| {
+            hit(&t.name)
+                || hit(&t.native_id)
+                || t.stack.iter().any(|l| hit(&l.text))
+                || t.holds.iter().any(|l| hit(&l.id) || hit(&l.class))
+        };
+        e.dump.threads.iter().enumerate().filter(|(_, t)| matches(t)).map(|(i, _)| i).collect()
+    }
+}
+
+fn view(e: &Entry) -> DumpView<'_> {
+    let d = &e.dump;
+    let threads = d.threads.iter().zip(&e.analysis.severity).map(|(t, severity)| ThreadRow {
+        name: &t.name,
+        severity: *severity,
+        state: t.state,
+        raw_state: &t.raw_state,
+        native_id: &t.native_id,
+        daemon: t.daemon,
+        cpu_ms: t.cpu_ms,
+        allocated: t.allocated,
+        top: t.top_method(),
+        waiting: t.waiting.as_ref(),
+        holds: t.holds.len(),
+    });
+    DumpView {
+        id: e.id,
+        label: &d.label,
+        path: &d.path,
+        format: d.format,
+        time: &d.time,
+        jvm: &d.jvm,
+        cause: &d.cause,
+        info: &d.info,
+        arguments: &d.arguments,
+        heap: &d.heap,
+        segments: &d.segments,
+        native_memory: &d.native_memory,
+        gc_events: &d.gc_events,
+        shows_synchronizers: d.shows_synchronizers,
+        threads: threads.collect(),
+        analysis: &e.analysis,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn opens_in_time_order_and_reports_failures() {
+        let mut s = Session::default();
+        let failures = s.open(&[fixture("openj9-2.txt"), fixture("DeadlockDemo.java"), fixture("missing.txt"), fixture("openj9-1.txt")]);
+        assert_eq!(failures.len(), 2);
+        assert_eq!(s.dumps().iter().map(|d| d.label).collect::<Vec<_>>(), ["openj9-1.txt", "openj9-2.txt"]);
+        assert!(s.open(&[fixture("openj9-1.txt")]).is_empty());
+        assert_eq!(s.dumps().len(), 2, "opening a file twice changes nothing");
+        s.close(1);
+        assert_eq!(s.dumps().len(), 1);
+    }
+
+    #[test]
+    fn finds_threads_by_stack_and_shows_their_source() {
+        let mut s = Session::default();
+        s.open(&[fixture("hotspot21-l-1.txt")]);
+        let hits = s.search(0, "DEADLOCKDEMO.NESTEDJUC");
+        assert_eq!(hits.len(), 2);
+        let view = s.thread(0, hits[0]).unwrap();
+        assert!(view.source.starts_with("\"juc-a\" #31"));
+        assert!(view.source.ends_with("- <0x0000000718c22818> (a java.util.concurrent.locks.ReentrantLock$NonfairSync)"));
+        assert!(s.thread(0, 999).is_none());
+    }
+}

@@ -175,6 +175,11 @@ fn lock_line(dump: &mut Dump, locks: &mut Locks, deadlock_open: &mut bool, tag: 
             let (left, owner) = rest.rsplit_once("): ").unwrap_or((rest, ""));
             let (name, id) = left.rsplit_once(" (").unwrap_or((left, ""));
             let class = name.strip_suffix(" lock").unwrap_or(name);
+            // The thread writing the javacore holds these, so any queue here is an artifact.
+            if ["VM thread list", "VM monitor table"].contains(&class) {
+                locks.current = None;
+                return;
+            }
             start(Lock { id: id.to_string(), class: class.to_string() }, owner);
         }
         "3LKWAITER" | "3LKWAITNOTIFY" => {
@@ -284,6 +289,8 @@ fn wait(rest: &str) -> Option<Wait> {
     let kind = match verb {
         "Blocked" => WaitKind::Enter,
         "Parked" => WaitKind::Park,
+        // The thread continues when the initializing thread is done.
+        _ if initializing.is_some() => WaitKind::Enter,
         _ => WaitKind::Notify,
     };
     Some(Wait { lock: object(lock), kind, owner })

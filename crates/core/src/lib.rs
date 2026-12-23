@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod compare;
 mod hotspot;
 mod javacore;
+pub mod session;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -235,7 +236,7 @@ impl Dump {
 /// Decodes a dump file. Windows PowerShell redirection writes UTF-16.
 pub fn decode(bytes: &[u8]) -> String {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        let units: Vec<u16> = bytes[2..].as_chunks().0.iter().map(|c| unit(*c)).collect();
         String::from_utf16_lossy(&units)
     };
     match bytes {
