@@ -1,5 +1,5 @@
 import { clock, compared, counts, dump, pick, search, show, state, tag, threadButton, update, visible } from "./app.js";
-import { SEVERITIES, bytes, cut, duration, fill, h, icon, plural, shortClass, shortMethod } from "./dom.js";
+import { SEVERITIES, bytes, cut, duration, fill, frame, h, icon, plural, shortClass, shortMethod } from "./dom.js";
 import { table } from "./table.js";
 
 const heading = (text, ...rest) => h("div.heading", null, h("h2", null, text), rest);
@@ -47,7 +47,7 @@ function cycle(d, threads) {
         "li",
         null,
         h("div.node", null, threadButton(t), h("span.deadlocked", null, `Holds ${shortClass(held.class)} `, h("span.id", null, held.id))),
-        h("span.link", { title: last && `waits for ${d.threads[threads[0]].name}` }, icon(last ? "back" : "arrow"), last ? h("span.sr", null, `waits for ${d.threads[threads[0]].name}`) : "waits for"),
+        h("span.link", null, icon(last ? "back" : "arrow"), last ? `waits for ${d.threads[threads[0]].name}` : "waits for"),
       );
     }),
   );
@@ -55,7 +55,13 @@ function cycle(d, threads) {
 
 function finding(d, f) {
   const isCycle = f.level === "critical" && d.analysis.deadlocks.some((c) => c.length === f.threads.length && c.every((t, i) => t === f.threads[i]));
-  const rest = f.threads.slice(1);
+  const others = f.threads.filter((t) => t !== f.holder);
+  const names = h(
+    "p.names",
+    null,
+    others.slice(0, 8).map((t) => threadButton(t)),
+    others.length > 8 && h("button", { onclick: () => show("threads", { only: { label: f.title, threads: new Set(f.threads) }, torn: [] }) }, `Show all ${f.threads.length}`),
+  );
   return h(
     `section.finding.${f.level}`,
     null,
@@ -63,7 +69,9 @@ function finding(d, f) {
     h("p", null, f.detail),
     isCycle && f.threads.length <= 8
       ? cycle(d, f.threads)
-      : f.threads.length > 0 && h("p.names", null, f.threads.slice(0, 8).map((t) => threadButton(t)), rest.length > 7 && h("button", { onclick: () => show("threads", { only: { label: f.title, threads: new Set(f.threads) }, torn: [] }) }, `Show all ${f.threads.length}`)),
+      : f.holder !== null
+        ? h("dl.facts", null, h("div", null, h("dt", null, "Holds the lock"), h("dd", null, threadButton(f.holder))), h("div", null, h("dt", null, "Blocked"), h("dd", null, names)))
+        : f.threads.length > 0 && names,
   );
 }
 
@@ -75,11 +83,11 @@ function diagnosis(d) {
   return h(
     "div.page",
     null,
-    d.cause && h("p.cause", null, "Taken because: ", h("span.value", null, d.cause)),
     findings.length
       ? findings.slice(0, limit).map((f) => finding(d, f))
       : h("section.finding", null, h("h2", null, "No deadlock and no lock contention"), h("p", null, "No thread waits for a lock that another thread holds. If the application is still slow, look for many threads in the same method, or compare several dumps.")),
     findings.length > limit && h("button", { "data-key": "more", onclick: () => ((expanded = d), update({})) }, `Show ${findings.length - limit} more findings`),
+    d.cause && h("p.cause", null, "Taken because: ", h("span.value", null, d.cause)),
     stuck.length > 0 && [
       heading("Stuck threads", stuck.length > 12 && h("button", { onclick: () => show("threads", { torn: ["deadlocked", "blocked"], only: null }) }, `Show all ${stuck.length}`)),
       h("table.plain", null, h("tbody", null, stuck.slice(0, 12).map((t) => h("tr", null, h("td", null, tag(t.severity)), h("td", null, threadButton(t.index)), h("td.value", null, shortMethod(t.top)))))),
@@ -138,15 +146,15 @@ function threads(d) {
       empty: "No thread matches. Clear the search or put the torn bands back.",
       columns: [
         { key: "severity", label: "Severity", width: "116px", cell: (t) => tag(t.severity), value: (t) => rank[t.severity] },
-        { key: "name", label: "Thread", width: "30%", cell: (t) => cut(t.name), value: (t) => t.name },
-        { key: "top", label: "Top frame", cell: (t) => h("span.value", { title: t.top }, shortMethod(t.top)), value: (t) => shortMethod(t.top) },
-        { key: "wait", label: "Waits for", width: "18%", cell: (t) => (t.severity === "waiting" ? waitText(now, t) : cut(waitText(now, t))), value: (t) => waitText(now, t) },
-        { key: "cpu", label: "CPU time", width: "92px", numeric: true, cell: (t) => (t.cpu_ms === null ? "" : h("span.value", null, duration(t.cpu_ms))), value: (t) => t.cpu_ms ?? -1 },
+        { key: "name", label: "Thread", width: "29%", cell: (t) => cut(t.name), value: (t) => t.name },
+        { key: "top", label: "Top frame", cell: (t) => frame(t.top), value: (t) => shortMethod(t.top) },
+        { key: "wait", label: "Waits for", width: "16%", cell: (t) => (t.severity === "waiting" ? waitText(now, t) : cut(waitText(now, t))), value: (t) => waitText(now, t) },
+        { key: "cpu", label: "CPU time", width: "86px", numeric: true, cell: (t) => (t.cpu_ms === null ? "" : h("span.value", null, duration(t.cpu_ms))), value: (t) => t.cpu_ms ?? -1 },
       ],
     });
     fill(holder, el);
     el.scrollTop = scroll;
-    count.textContent = plural(rows.length, "thread");
+    count.textContent = (rows.length < now.threads.length ? `${rows.length.toLocaleString("en")} of ` : "") + plural(now.threads.length, "thread");
   };
   const count = h("span.count", { role: "status" });
   const field = h("input", { type: "search", "data-key": "search", placeholder: "Name, class, method, or lock", "aria-label": "Search threads", value: state.query, oninput: (e) => search(e.target.value) });
@@ -242,13 +250,13 @@ function compareView() {
   ];
 }
 
-const dumpColumn = (cell) => (d, i) => ({ key: `dump-${d.id}`, label: clock(d), width: "180px", cell: (r) => cell(r.cells[i], r, i) });
+const dumpColumn = (cell) => (d, i) => ({ key: `dump-${d.id}`, label: clock(d), width: "214px", cell: (r) => cell(r.cells[i], r, i) });
 
 function compareThreads(c, dumps) {
   const rows = state.suspectsOnly ? c.threads.filter((r) => r.suspect) : c.threads.filter((r) => r.cells.some((x) => x && x.severity !== "internal"));
   const cell = (x, r, i) => {
     if (!x) return h("span.void", null, r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
-    return h("span.cell", { class: x.unchanged && "same", "data-pick": String(i) }, tag(x.severity), h("span.value", { title: x.top }, x.unchanged ? "same stack" : shortMethod(x.top)));
+    return h("span.cell", { class: x.unchanged && "same", "data-pick": String(i) }, tag(x.severity), x.unchanged ? h("span.value", { title: x.top }, "same stack") : frame(x.top));
   };
   return table({
     label: "Threads by dump",
@@ -260,9 +268,9 @@ function compareThreads(c, dumps) {
     isPicked: (r) => state.picked && r.cells[dumps.findIndex((d) => d.id === state.picked.dump)]?.thread === state.picked.index,
     empty: "No thread keeps the same suspicious stack in every dump.",
     columns: [
-      { key: "name", label: "Thread", width: "180px", cell: (r) => cut(r.name) },
+      { key: "name", label: "Thread", width: "176px", cell: (r) => cut(r.name) },
       ...dumps.map(dumpColumn(cell)),
-      { key: "suspect", label: "Why suspect", width: "240px", cell: (r) => r.suspect ?? "" },
+      { key: "suspect", label: "Why suspect", width: "208px", cell: (r) => r.suspect ?? "" },
     ],
   });
 }

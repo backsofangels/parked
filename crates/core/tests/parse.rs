@@ -36,6 +36,7 @@ fn both_jvms_give_the_same_picture() {
         assert_eq!(thread(&d, "cache-loader").state, State::Sleeping, "{name}");
         assert_eq!(thread(&d, "spinner").state, State::Runnable, "{name}");
         assert_eq!(thread(&d, EVIL).state, State::Sleeping, "{name}");
+        assert!(thread(&d, "spinner").waiting.is_none(), "{name}");
         assert!(thread(&d, "spinner").cpu_ms.unwrap() > 100.0, "{name}");
         assert_eq!(thread(&d, "order-writer").top_method(), Some("DeadlockDemo.nested"), "{name}");
 

@@ -60,6 +60,7 @@ pub struct ThreadView<'a> {
     #[serde(flatten)]
     thread: &'a Thread,
     severity: Severity,
+    state_text: String,
     /// The thread exactly as the file shows it.
     source: String,
 }
@@ -82,7 +83,7 @@ impl Session {
                 Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}") }),
                 Ok(bytes) => {
                     if !self.add(path, &decode(&bytes)) {
-                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file.".into() });
+                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file. Open a javacore, the output of jstack or jcmd, or a log that contains one.".into() });
                     }
                 }
             }
@@ -129,7 +130,7 @@ impl Session {
         let thread = e.dump.threads.get(index)?;
         let (first, last) = thread.lines;
         let source: Vec<&str> = e.text.lines().skip(first - 1).take(last + 1 - first).collect();
-        Some(ThreadView { thread, severity: e.analysis.severity[index], source: source.join("\n") })
+        Some(ThreadView { thread, state_text: thread.state_text(), severity: e.analysis.severity[index], source: source.join("\n") })
     }
 
     /// Threads whose name, stack, or locks contain the text, ignoring case.

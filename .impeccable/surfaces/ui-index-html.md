@@ -19,7 +19,7 @@ OWN-WORLD: White tag card, deep ambulance-blue shell (#14305c), and four solid t
 
 STORY: The user reads the diagnosis in one sentence, follows who waits for whom, opens a thread, reads its stack, and compares it with the other dumps.
 
-FIRST VIEWPORT: Blue rail, 248px, on the left with the open dumps in time order, each with a small severity strip. Tabs across the top: Diagnosis, Threads, Monitors, Compare, Memory, JVM. Under them the triage strip, full width, 92px high, each band as wide as its share of threads, with large counts. Below: on the left the diagnosis headline with its wait chain and the stuck threads; on the right, 470px, the selected thread with its stack. The primary action, Open dumps, sits at the top of the rail.
+FIRST VIEWPORT: Blue rail, 248px, on the left with the open dumps in time order, each with a small severity strip. Tabs across the top: Diagnosis, Threads, Monitors, Compare, Memory, JVM. Under them the triage strip, full width, 92px high (80px bands plus 12px of tear travel), each band as wide as its share of threads, with large counts. Below: on the left the diagnosis headline with its wait chain and the stuck threads; on the right, 470px, the selected thread with its stack. The primary action, Open dumps, sits at the top of the rail.
 
 SIGNATURE INTERACTION: Tear to filter. Clicking a band drops it from the strip along its perforation and the list below shows only those threads; clicking again puts it back. Motion grammar: 180 ms ease-out, only for state changes, none under reduced motion.
 

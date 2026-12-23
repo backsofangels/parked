@@ -147,7 +147,7 @@ export const counts = (d) => {
 const miniStrip = (n) => h("span.mini", { "aria-hidden": "true" }, SEVERITIES.map(([s]) => n[s] > 0 && h(`i.${s}`, { vars: { "flex-grow": n[s] } })));
 
 export const clock = (d) => d.time?.slice(11) ?? "No time";
-const manyDays = () => new Set(state.dumps.map((d) => d.time?.slice(0, 10))).size > 1;
+const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
 
 function renderRail() {
   fill(
@@ -165,7 +165,8 @@ function renderRail() {
           h(
             "button.dump",
             { "data-key": `dump-${d.id}`, "aria-current": d.id === state.current && "true", title: d.path, onclick: () => choose(d.id) },
-            h("b", null, manyDays() && d.time ? d.time : clock(d)),
+            h("b", null, clock(d)),
+            manyDays() && d.time && h("span", null, d.time.slice(0, 10)),
             h("span.file", null, d.label),
             h("span", null, plural(d.threads.length, "thread")),
             miniStrip(n),
@@ -189,7 +190,7 @@ async function include(id, on) {
 
 async function report() {
   try {
-    const path = await api.exportReport([]);
+    const path = await api.exportReport(compared().map((d) => d.id));
     if (path) state.message = { kind: "done", text: `Report saved to ${path}` };
   } catch (error) {
     state.message = { kind: "error", text: `The report was not saved: ${error}` };
@@ -217,7 +218,7 @@ function renderNotice() {
     ? h("div", null, h("b", null, `${plural(failures.length, "file")} could not be opened`), failures.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message)))
     : message && h("p", null, message.text);
   $("notice").className = failures.length ? "error" : (message?.kind ?? "");
-  fill($("notice"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
+  fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
 }
 
 let stripFor = null;

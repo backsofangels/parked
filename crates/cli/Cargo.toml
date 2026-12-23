@@ -1,0 +1,8 @@
+[package]
+name = "dump-report"
+description = "Writes an HTML report from Java thread dumps, without a window"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dump-core = { path = "../core" }
