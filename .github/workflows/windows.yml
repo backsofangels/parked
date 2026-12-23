@@ -1,0 +1,36 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build the application and its installer
+        working-directory: crates/app
+        shell: bash # PowerShell would drop the bare "--"
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci -- --locked
+
+      - name: Build dump-report
+        run: cargo build --release --locked -p dump-report
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dump-analyzer-windows
+          path: |
+            target/release/dump-analyzer.exe
+            target/release/dump-report.exe
+            target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
