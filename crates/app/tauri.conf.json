@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Dump Analyzer",
-  "identifier": "io.github.dump-analyzer",
+  "productName": "Parked",
+  "identifier": "io.github.backsofangels.parked",
   "build": { "frontendDist": "../../ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "Dump Analyzer", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600 }
+      { "title": "Parked", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600 }
     ],
     "security": {
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost"

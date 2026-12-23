@@ -43,7 +43,7 @@ Constraints:
 - Standalone GC logs are out of scope: TMDA does not read them.
 
 ## Brand Commitments
-- Name: Dump Analyzer (from the repository name).
+- Name: Parked.
 - Interface language: English.
 - The interface must not resemble TMDA; the user finds its UI dated and tedious to use.
 

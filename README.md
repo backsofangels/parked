@@ -19,8 +19,7 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 | `dump-report.exe` | Writes a report from the command line. |
 
 The files are not signed, so Windows SmartScreen may warn you the first time. The app needs
-WebView2, which comes with Windows 11. The window and the installer still use the name
-"Dump Analyzer".
+WebView2, which comes with Windows 11.
 
 ## Take a dump
 
@@ -93,7 +92,7 @@ dump-report javacore1.txt javacore2.txt report.html
 You need Rust and the Visual Studio C++ build tools.
 
 ```
-cargo run --release -p dump-analyzer -- javacore1.txt javacore2.txt
+cargo run --release -p parked -- javacore1.txt javacore2.txt
 cargo test --workspace
 ```
 

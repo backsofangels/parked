@@ -152,7 +152,7 @@ const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.ti
 function renderRail() {
   fill(
     $("rail"),
-    h("h1", null, "Dump Analyzer"),
+    h("h1", null, "Parked"),
     h("button.primary", { "data-key": "open", disabled: state.busy, onclick: () => load(api.openDialog()) }, icon("open"), state.busy ? "Reading dumps…" : "Open dumps"),
     h(
       "ul",
