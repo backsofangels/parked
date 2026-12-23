@@ -5,7 +5,7 @@ use dump_core::session::{Failure, Session};
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard};
 use tauri::ipc::Response;
-use tauri::{AppHandle, State};
+use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Default)]
@@ -46,8 +46,8 @@ fn open_paths(app: State<App>, paths: Vec<String>) -> Result<Response, String> {
 }
 
 #[tauri::command(async)]
-fn open_dialog(handle: AppHandle, app: State<App>) -> Result<Response, String> {
-    let picked = handle.dialog().file().set_title("Open thread dumps").blocking_pick_files().unwrap_or_default();
+fn open_dialog(window: WebviewWindow, app: State<App>) -> Result<Response, String> {
+    let picked = window.dialog().file().set_parent(&window).set_title("Open thread dumps").blocking_pick_files().unwrap_or_default();
     open(&app, &picked.iter().map(|f| f.to_string()).collect::<Vec<_>>())
 }
 
@@ -74,8 +74,8 @@ fn compare(app: State<App>, ids: Vec<usize>) -> Result<Response, String> {
 
 /// Asks where to save the report and returns the path, or nothing when cancelled.
 #[tauri::command(async)]
-fn export_report(handle: AppHandle, app: State<App>, ids: Vec<usize>) -> Result<Option<String>, String> {
-    let picked = handle.dialog().file().set_title("Save report").set_file_name("thread-dump-report.html").add_filter("HTML", &["html"]).blocking_save_file();
+fn export_report(window: WebviewWindow, app: State<App>, ids: Vec<usize>) -> Result<Option<String>, String> {
+    let picked = window.dialog().file().set_parent(&window).set_title("Save report").set_file_name("thread-dump-report.html").add_filter("HTML", &["html"]).blocking_save_file();
     let Some(file) = picked else { return Ok(None) };
     let path = file.into_path().map_err(|e| e.to_string())?;
     let html = report(&app.session().selection(&ids));
