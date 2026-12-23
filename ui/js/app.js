@@ -177,7 +177,7 @@ function renderRail() {
         );
       }),
     ),
-    state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export report (${compared().length} of ${state.dumps.length})` : "Export report"),
+    state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
   );
 }
 
