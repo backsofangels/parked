@@ -1,0 +1,415 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T22:48:31.457Z",
+  "title": "Design System: Dump Analyzer",
+  "extensions": {
+    "colorMeta": {
+      "shell": {
+        "role": "primary",
+        "displayName": "Ambulance Blue",
+        "canonical": "#14305c",
+        "tonalRamp": [
+          "#010a20",
+          "#0a254e",
+          "#25426f",
+          "#456494",
+          "#6484b7",
+          "#88a9dd",
+          "#b6ccee",
+          "#e8effb"
+        ]
+      },
+      "shell-raised": {
+        "role": "primary",
+        "displayName": "Raised Shell",
+        "canonical": "#21457d",
+        "tonalRamp": [
+          "#000924",
+          "#012356",
+          "#1d4178",
+          "#3d639e",
+          "#5c84c1",
+          "#81a9e7",
+          "#b1ccf5",
+          "#e6effd"
+        ]
+      },
+      "shell-text": {
+        "role": "primary",
+        "displayName": "Shell Text",
+        "canonical": "#c9d6ec",
+        "tonalRamp": [
+          "#070b14",
+          "#1d2737",
+          "#384355",
+          "#596477",
+          "#788498",
+          "#9ca8bd",
+          "#c3cbd9",
+          "#eceff3"
+        ]
+      },
+      "pen": {
+        "role": "primary",
+        "displayName": "Pen Blue",
+        "canonical": "#1b4591",
+        "tonalRamp": [
+          "#00062c",
+          "#00205f",
+          "#133d88",
+          "#3460af",
+          "#5481d3",
+          "#78a7fa",
+          "#afccfd",
+          "#e6efff"
+        ]
+      },
+      "selected": {
+        "role": "primary",
+        "displayName": "Selected Blue",
+        "canonical": "#dae6f8",
+        "tonalRamp": [
+          "#070b12",
+          "#1e2734",
+          "#394351",
+          "#5a6473",
+          "#798494",
+          "#9ea9b9",
+          "#c4cbd6",
+          "#eceff2"
+        ]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Pale Tint",
+        "canonical": "#f0f4fa",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#24272b",
+          "#3f4347",
+          "#606369",
+          "#808389",
+          "#a4a8ad",
+          "#c8cbce",
+          "#eeeef0"
+        ]
+      },
+      "deadlocked": {
+        "role": "secondary",
+        "displayName": "Deadlocked Black",
+        "canonical": "#17181a",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#252628",
+          "#414245",
+          "#626366",
+          "#828386",
+          "#a6a8aa",
+          "#c9cacc",
+          "#eeeeef"
+        ]
+      },
+      "blocked": {
+        "role": "secondary",
+        "displayName": "Blocked Red",
+        "canonical": "#c81e26",
+        "tonalRamp": [
+          "#210000",
+          "#500004",
+          "#7f0811",
+          "#bb031a",
+          "#e33e3d",
+          "#fc7a71",
+          "#fdb6ae",
+          "#ffe9e6"
+        ]
+      },
+      "waiting": {
+        "role": "secondary",
+        "displayName": "Waiting Yellow",
+        "canonical": "#f5b700",
+        "tonalRamp": [
+          "#120900",
+          "#332400",
+          "#563e01",
+          "#7e5d07",
+          "#a67b0a",
+          "#d39e10",
+          "#ebc578",
+          "#f9edd5"
+        ]
+      },
+      "runnable": {
+        "role": "secondary",
+        "displayName": "Runnable Green",
+        "canonical": "#1a7a42",
+        "tonalRamp": [
+          "#001003",
+          "#003014",
+          "#005126",
+          "#14763f",
+          "#3f985e",
+          "#68bd82",
+          "#a5dab2",
+          "#e3f4e7"
+        ]
+      },
+      "internal": {
+        "role": "neutral",
+        "displayName": "No-Stack Grey",
+        "canonical": "#dfe5ee",
+        "tonalRamp": [
+          "#090b0f",
+          "#22272d",
+          "#3e434a",
+          "#5e646b",
+          "#7e848c",
+          "#a3a8b0",
+          "#c7cbd0",
+          "#edeef0"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#17181a",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#252628",
+          "#414245",
+          "#626366",
+          "#828386",
+          "#a6a8aa",
+          "#c9cacc",
+          "#eeeeef"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#4d586b",
+        "tonalRamp": [
+          "#070b14",
+          "#1d2737",
+          "#384355",
+          "#586477",
+          "#788498",
+          "#9ca8bd",
+          "#c3cbd9",
+          "#eceff3"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#424242",
+          "#636363",
+          "#838383",
+          "#a8a8a8",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#cfd8e6",
+        "tonalRamp": [
+          "#080b11",
+          "#202731",
+          "#3c434e",
+          "#5c6470",
+          "#7c8491",
+          "#a0a8b5",
+          "#c5cbd4",
+          "#edeef1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Band Count",
+        "purpose": "The count in each severity band. Only numbers."
+      },
+      "headline": {
+        "displayName": "Diagnosis",
+        "purpose": "The first finding."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Other findings and section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Normal text, up to 72 characters per line."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Severity tags and table headers."
+      },
+      "value": {
+        "displayName": "Pen Value",
+        "purpose": "Values, stacks, commands, and raw dump text."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Changes of state only, including the tear. Off with reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow-rail",
+        "value": "1240px"
+      },
+      {
+        "name": "stacked-inspector",
+        "value": "1020px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default action on a white surface.",
+      "html": "<button class=\"ds-btn\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 9h11v11H9zM5 15H4V4h11v1\"/></svg>Copy</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 3px 12px; border: 1px solid #7389ad; border-radius: 4px; background: var(--card); color: var(--shell); font: 600 15px/1.45 var(--sans); cursor: pointer; transition: background var(--ease), color var(--ease), border-color var(--ease); } .ds-btn:hover { background: var(--tint); border-color: var(--pen); } .ds-btn:active { background: var(--selected); } .ds-btn:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } }"
+    },
+    {
+      "name": "Rail Primary Button",
+      "kind": "button",
+      "refersTo": "button-rail-primary",
+      "description": "The main action, white on the blue shell.",
+      "html": "<div class=\"ds-rail\"><button class=\"ds-btn-rail\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5\"/></svg>Open dumps</button></div>",
+      "css": ".ds-rail { width: 216px; padding: 20px 16px; background: var(--shell); } .ds-btn-rail { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 3px 12px; border: 1px solid #7389ad; border-radius: 4px; background: var(--card); color: var(--shell); font: 600 15px/1.45 var(--sans); cursor: pointer; transition: background var(--ease), color var(--ease), border-color var(--ease); } .ds-btn-rail:hover { background: var(--tint); border-color: var(--pen); } .ds-btn-rail:active { background: var(--selected); } .ds-btn-rail:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; } .ds-btn-rail { width: 100%; min-height: 38px; border-color: #fff; } .ds-btn-rail:focus-visible { outline-color: #fff; } @media (prefers-reduced-motion: reduce) { .ds-btn-rail { transition: none; } }"
+    },
+    {
+      "name": "Switch",
+      "kind": "button",
+      "refersTo": "switch-pressed",
+      "description": "Two joined buttons choose between two views of the same data.",
+      "html": "<div class=\"ds-switch\" role=\"group\" aria-label=\"Stack format\"><button class=\"ds-switch-btn\" aria-pressed=\"true\">Stack</button><button class=\"ds-switch-btn\" aria-pressed=\"false\">Original text</button></div>",
+      "css": ".ds-switch { display: flex; } .ds-switch-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 3px 12px; border: 1px solid #7389ad; border-radius: 4px; background: var(--card); color: var(--shell); font: 600 15px/1.45 var(--sans); cursor: pointer; transition: background var(--ease), color var(--ease), border-color var(--ease); } .ds-switch-btn:hover { background: var(--tint); border-color: var(--pen); } .ds-switch-btn:active { background: var(--selected); } .ds-switch-btn:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; } .ds-switch-btn { border-radius: 0; } .ds-switch-btn:first-child { border-radius: 4px 0 0 4px; } .ds-switch-btn:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; } .ds-switch-btn[aria-pressed=\"true\"] { background: var(--shell); border-color: var(--shell); color: #fff; } @media (prefers-reduced-motion: reduce) { .ds-switch-btn { transition: none; } }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Filters threads by name, class, method, or lock.",
+      "html": "<label class=\"ds-search\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20\"/></svg><input class=\"ds-search-input\" type=\"search\" placeholder=\"Name, class, method, or lock\" aria-label=\"Search threads\"></label>",
+      "css": ".ds-search { position: relative; display: block; width: 320px; } .ds-search svg { position: absolute; left: 9px; top: 8px; color: var(--muted); } .ds-search-input { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px 0 34px; border: 1px solid #7389ad; border-radius: 4px; background: var(--card); color: var(--ink); font: 15px/1.45 var(--sans); caret-color: var(--pen); } .ds-search-input::placeholder { color: var(--muted); } .ds-search-input:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Moves between the views of one dump.",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"Views\"><button class=\"ds-tab\" aria-current=\"page\">Diagnosis</button><button class=\"ds-tab\">Threads</button><button class=\"ds-tab\">Monitors</button></nav>",
+      "css": ".ds-tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); } .ds-tab { height: 52px; padding: 0 10px; border: 0; border-top: 3px solid transparent; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: 600 15px/1.45 var(--sans); cursor: pointer; transition: color var(--ease), border-color var(--ease); } .ds-tab:hover { color: var(--shell); border-bottom-color: var(--line); } .ds-tab[aria-current] { color: var(--shell); border-bottom-color: var(--shell); } .ds-tab:focus-visible { outline: 2px solid var(--pen); outline-offset: -4px; } @media (prefers-reduced-motion: reduce) { .ds-tab { transition: none; } }"
+    },
+    {
+      "name": "Severity Tags",
+      "kind": "chip",
+      "refersTo": "tag-blocked",
+      "description": "A solid label with the severity word. Not a control.",
+      "html": "<div class=\"ds-tags\"><span class=\"ds-tag ds-tag-deadlocked\">Deadlocked</span><span class=\"ds-tag ds-tag-blocked\">Blocked</span><span class=\"ds-tag ds-tag-waiting\">Waiting</span><span class=\"ds-tag ds-tag-runnable\">Runnable</span><span class=\"ds-tag ds-tag-internal\">No Java stack</span></div>",
+      "css": ".ds-tags { display: flex; flex-wrap: wrap; gap: 8px; } .ds-tag { display: inline-block; padding: 1px 8px; border-radius: 3px; font: 600 13px/1.45 var(--sans); white-space: nowrap; } .ds-tag-deadlocked { background: var(--deadlocked); color: #fff; } .ds-tag-blocked { background: var(--blocked); color: #fff; } .ds-tag-waiting { background: var(--waiting); color: var(--ink); } .ds-tag-runnable { background: var(--runnable); color: #fff; } .ds-tag-internal { background: var(--internal); color: var(--ink); }"
+    },
+    {
+      "name": "Dump Card",
+      "kind": "card",
+      "refersTo": "dump-card-current",
+      "description": "An open dump in the rail, shown here as the current one.",
+      "html": "<div class=\"ds-shell\"><button class=\"ds-dump\" aria-current=\"true\"><b>23:11:11</b><span>openj9-1.txt</span><span>52 threads</span><span class=\"ds-mini\" aria-hidden=\"true\"><i class=\"ds-mini-deadlocked\" style=\"flex-grow:4\"></i><i class=\"ds-mini-blocked\" style=\"flex-grow:4\"></i><i class=\"ds-mini-waiting\" style=\"flex-grow:8\"></i><i class=\"ds-mini-runnable\" style=\"flex-grow:3\"></i><i class=\"ds-mini-internal\" style=\"flex-grow:33\"></i></span></button></div>",
+      "css": ".ds-shell { width: 216px; padding: 16px; background: var(--shell); } .ds-dump { display: grid; width: 100%; padding: 10px 12px; border: 0; border-radius: 4px; background: var(--card); color: var(--shell); font: 400 14px/1.45 var(--sans); text-align: left; cursor: pointer; transition: background var(--ease); } .ds-dump b { font-size: 17px; font-variant-numeric: tabular-nums; } .ds-dump:hover { background: var(--tint); } .ds-dump:active { background: var(--selected); } .ds-mini { display: flex; height: 8px; margin-top: 8px; } .ds-mini i { min-width: 3px; } .ds-mini-deadlocked { background: var(--deadlocked); color: #fff; } .ds-mini-blocked { background: var(--blocked); color: #fff; } .ds-mini-waiting { background: var(--waiting); color: var(--ink); } .ds-mini-runnable { background: var(--runnable); color: #fff; } .ds-mini-internal { background: var(--internal); color: var(--ink); } .ds-dump:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { .ds-dump { transition: none; } }"
+    },
+    {
+      "name": "Triage Strip",
+      "kind": "custom",
+      "refersTo": "strip-band",
+      "description": "The signature element, shown with the Blocked band torn off to filter the list.",
+      "html": "<div class=\"ds-strip\" role=\"group\" aria-label=\"Filter threads by severity\"><button class=\"ds-band deadlocked\" aria-pressed=\"false\" style=\"flex-grow:4\"><b>4</b><span>Deadlocked</span></button><button class=\"ds-band blocked\" aria-pressed=\"true\" style=\"flex-grow:4\"><b>4</b><span>Blocked</span></button><button class=\"ds-band waiting\" aria-pressed=\"false\" style=\"flex-grow:8\"><b>8</b><span>Waiting</span></button><button class=\"ds-band runnable\" aria-pressed=\"false\" style=\"flex-grow:3\"><b>3</b><span>Runnable</span></button><button class=\"ds-band internal\" aria-pressed=\"false\" style=\"flex-grow:33\"><b>33</b><span>No Java stack</span></button></div>",
+      "css": ".ds-strip { display: flex; height: 92px; } .ds-band { display: inline-flex; font: 600 15px/1.45 var(--sans); cursor: pointer; } .ds-band.deadlocked { background: var(--deadlocked); color: #fff; } .ds-band.blocked { background: var(--blocked); color: #fff; } .ds-band.waiting { background: var(--waiting); color: var(--ink); } .ds-band.runnable { background: var(--runnable); color: #fff; } .ds-band.internal { background: var(--internal); color: var(--ink); } .ds-band { --whole: linear-gradient(#000, #000); --left: radial-gradient(circle at 0 4px, #0000 2.4px, #000 2.9px); --right: radial-gradient(circle at 100% 4px, #0000 2.4px, #000 2.9px); mask: var(--left) 0 0 / 50.5% 8px repeat-y, var(--right) 100% 0 / 50.5% 8px repeat-y; } .ds-band:first-child { --left: var(--whole); } .ds-band:last-child { --right: var(--whole); } .ds-band { flex: 1 1 0; flex-direction: column; align-items: start; justify-content: center; gap: 0; min-width: 122px; height: 80px; padding: 0 16px; border: 0; border-radius: 0; white-space: nowrap; transition: transform var(--ease), margin var(--ease); } .ds-band b { font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; } .ds-band:first-child { border-radius: 4px 0 0 4px; } .ds-band:last-child { border-radius: 0 4px 4px 0; } .ds-band.internal { min-width: 126px; } .ds-band.deadlocked:hover { background: #33363b; } .ds-band.blocked:hover { background: #ab151d; } .ds-band.waiting:hover { background: #e2a900; } .ds-band.runnable:hover { background: #125f32; } .ds-band.internal:hover { background: #cdd6e4; } .ds-band:disabled { background: var(--card); color: var(--muted); opacity: 1; box-shadow: inset 0 0 0 1px var(--line); } .ds-band[aria-pressed=\"true\"] { margin: 0 5px; transform: translateY(12px); } .ds-band[aria-pressed=\"true\"]:first-child { margin-left: 0; } .ds-band[aria-pressed=\"true\"]:last-child { margin-right: 0; } .ds-band:focus-visible { outline: 2px solid; z-index: 1; outline-offset: -6px; outline-color: currentColor; } @media (prefers-reduced-motion: reduce) { .ds-band { transition: none; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Triage Tag",
+    "overview": "A triage tag is the card tied to a casualty. It has solid colour bands, and the bands are torn off to show how urgent the case is. Dump Analyzer treats threads the same way. Every thread arrives sorted by severity, and the severity bands are the loudest thing in the window.\n\nEverything around the bands stays quiet. A deep blue shell holds the open dumps. The rest is white card, dark printed labels, and thin lines. The layout is dense, because a dump can hold thousands of threads, and the text is chosen so that similar characters are easy to tell apart.\n\nThere are two surfaces. The desktop window is the main one. The exported HTML report uses the same colours, tags, and type roles in a plain, printable page.",
+    "keyCharacteristics": [
+      "Solid severity bands on white card, inside a deep blue shell.",
+      "Blue for everything the user can act on or has selected.",
+      "Values from a dump in blue monospace text, like pen on a printed form.",
+      "One signature element: a perforated strip that tears to filter.",
+      "Flat surfaces, thin lines, dense rows, and figures that line up."
+    ],
+    "rules": [
+      {
+        "name": "The Severity Only Rule",
+        "body": "Red, yellow, green, and solid black fills mean thread severity and nothing else. Ink text and ink outlines are allowed, because they are not fills.",
+        "section": "colors"
+      },
+      {
+        "name": "The Blue Acts Rule",
+        "body": "Buttons, selection, focus, and navigation use the blues or white. The main action in the rail is white, because yellow already means waiting.",
+        "section": "colors"
+      },
+      {
+        "name": "The Error Is Not Red Rule",
+        "body": "An error notice uses an ink border, a warning icon, and clear words. Red would say that a thread is blocked.",
+        "section": "colors"
+      },
+      {
+        "name": "The Named Colour Rule",
+        "body": "A severity colour is explained by a word next to it. Where the colour stands alone, as in the small bars, the same information is available in text nearby or in the thread list.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pen on Print Rule",
+        "body": "Printed labels are sans in ink or slate. Values read or worked out from a dump, such as addresses, method names, sizes, and times, are monospace in Pen Blue.",
+        "section": "typography"
+      },
+      {
+        "name": "The Underline Opens Rule",
+        "body": "Pen Blue sans text with an underline is a thread you can open. Pen Blue monospace text without an underline is a value to read.",
+        "section": "typography"
+      },
+      {
+        "name": "The Aligned Figures Rule",
+        "body": "Counts, times, and numeric columns use tabular figures. Numeric columns align right.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Card Rule",
+        "body": "Separate panels with a tone or a hairline, not with a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use the severity order Deadlocked, Blocked, Waiting, Runnable, No Java stack everywhere.",
+      "**Do** write the severity word on every tag and band.",
+      "**Do** use Pen Blue monospace for values from a dump and sans for labels.",
+      "**Do** keep the perforation and the tear for the severity strip and its legend.",
+      "**Do** put dump text in the app through text nodes, and escape it in the report.",
+      "**Do** keep table rows at 32px, because the table draws only the visible rows.",
+      "**Do** say in words when something is unknown or missing.",
+      "**Do** keep severity colours the same in the app and in the report."
+    ],
+    "donts": [
+      "**Don't** use red, yellow, green, or a solid black fill for anything except thread severity, including errors, success messages, and buttons.",
+      "**Don't** put white text on Waiting Yellow.",
+      "**Don't** add drop shadows.",
+      "**Don't** animate anything except a change of state.",
+      "**Don't** build markup from dump text.",
+      "**Don't** cut a thread name at the end, because that hides the part that makes it different."
+    ]
+  }
+}

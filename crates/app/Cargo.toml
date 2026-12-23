@@ -1,0 +1,15 @@
+[package]
+name = "dump-analyzer"
+description = "Desktop analyzer for Java thread dumps"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+dump-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2"
+tauri-plugin-dialog = "2"

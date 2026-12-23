@@ -1,0 +1,101 @@
+// Dump content is untrusted: text always goes through text nodes, never markup.
+
+const SVG = "http://www.w3.org/2000/svg";
+const ICONS = {
+  open: "M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5h5",
+  close: "M6 6l12 12M18 6L6 18",
+  arrow: "M4 12h15M13 6l6 6-6 6",
+  back: "M20 7v5a4 4 0 0 1-4 4H4M9 11l-5 5 5 5",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20",
+  warning: "M12 4L2.5 20h19zM12 10v5M12 17.5v.1",
+  report: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M14 3v5h5",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+};
+
+export function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("icon");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+/** Worst first. */
+export const SEVERITIES = [
+  ["deadlocked", "Deadlocked"],
+  ["blocked", "Blocked"],
+  ["waiting", "Waiting"],
+  ["runnable", "Runnable"],
+  ["internal", "No Java stack"],
+];
+export const SEVERITY = Object.fromEntries(SEVERITIES);
+
+/** h("button.primary", { onclick }, "Open") */
+export function h(tag, props, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const el = document.createElement(name);
+  el.classList.add(...classes);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class") el.classList.add(value);
+    else if (key === "vars") for (const [k, v] of Object.entries(value)) el.style.setProperty(k, v);
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+/** Replaces a region and keeps keyboard focus on the control with the same data-key. */
+export function fill(el, ...children) {
+  const key = el.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  el.replaceChildren(...children.flat(Infinity).filter(Boolean));
+  if (key) el.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+/** Names in a pool differ at the end, so a long name is cut in the middle. */
+export const cut = (name) => (name.length < 16 ? name : h("span.cut", { title: name }, h("span", null, name.slice(0, -8)), h("span", null, name.slice(-8))));
+
+/** Class.method where a lack of space shortens the class first. */
+export function frame(method) {
+  if (!method) return "No Java stack";
+  const text = shortMethod(method);
+  const dot = text.lastIndexOf(".") + 1;
+  if (dot < 5) return h("span.value", { title: method }, text); // nothing worth shortening
+  return h("span.value.cut", { title: method }, h("span", null, text.slice(0, dot)), h("span", null, text.slice(dot)));
+}
+
+/** Lets a long stack line break between names instead of inside them. */
+export function breakable(text) {
+  const end = text.includes("(") ? text.indexOf("(") : text.length;
+  const parts = [...text.slice(0, end).split(/(?<=[./@])/), ...text.slice(end).split(/(?<=:)(?=0x)/)];
+  return parts.flatMap((p, i) => (i ? [h("wbr"), p] : [p]));
+}
+
+export const plural = (n, noun) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Class.method for package.Class.method */
+export const shortMethod = (m) => (m ? m.split(".").slice(-2).join(".") : "No Java stack");
+
+/** ReentrantLock for java.util.concurrent.locks.ReentrantLock$NonfairSync */
+export const shortClass = (c) => c.split(".").pop().replace(/\$(Nonf|F)airSync$/, "") || "Unknown lock";
+
+export function bytes(n) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (Math.abs(n) >= 1024 && i < units.length - 1) [n, i] = [n / 1024, i + 1];
+  return `${n.toLocaleString("en", { maximumFractionDigits: i && Math.abs(n) < 100 ? 1 : 0 })} ${units[i]}`;
+}
+
+export function duration(ms) {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s.toLocaleString("en", { maximumFractionDigits: 1 })} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+}

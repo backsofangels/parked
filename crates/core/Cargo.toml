@@ -1,0 +1,11 @@
+[package]
+name = "dump-core"
+description = "Parser and analysis for Java thread dumps (IBM/OpenJ9 javacores and HotSpot)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
