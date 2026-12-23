@@ -1,1 +1,23 @@
-<!doctype html><title>Dump Analyzer</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dump Analyzer</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <aside id="rail" aria-label="Open dumps"></aside>
+  <main id="main">
+    <nav id="tabs" aria-label="Views"></nav>
+    <div id="notice" role="alert"></div>
+    <div id="strip" role="group" aria-label="Filter threads by severity"></div>
+    <div id="work">
+      <div id="view"></div>
+      <section id="inspector" aria-label="Selected thread"></section>
+    </div>
+  </main>
+  <div id="drop" aria-hidden="true">Drop thread dumps to open them</div>
+</body>
+</html>

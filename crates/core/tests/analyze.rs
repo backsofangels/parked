@@ -55,7 +55,7 @@ fn compares_threads_across_dumps() {
         let row = |name: &str| c.threads.iter().find(|r| r.name == name).unwrap();
         assert_eq!(row("order-writer").suspect, Some("Deadlocked"), "{first}");
         assert_eq!(row("order-reader-1").suspect, Some("Blocked at the same frame"), "{first}");
-        assert_eq!(row("spinner").suspect, Some("Running the same code, using CPU"), "{first}");
+        assert_eq!(row("spinner").suspect, Some("Busy in the same code"), "{first}");
         assert_eq!(row("cache-loader").suspect, Some("Waiting at the same frame"), "{first}");
         assert_eq!(row("Thread-0").suspect, None, "{first}: an idle pool worker is normal");
         assert!(row("spinner").cpu_delta_ms.unwrap() > 1000.0, "{first}");
