@@ -49,7 +49,7 @@ jobs:
       - name: Collect the files
         run: |
           mkdir dist
-          cp target/release/dump-analyzer.exe "dist/$NAME.exe"
+          cp target/release/parked.exe "dist/$NAME.exe"
           cp target/release/bundle/nsis/*-setup.exe "dist/$NAME-setup.exe"
           cp target/release/dump-report.exe dist/
 
