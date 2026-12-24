@@ -1,6 +1,7 @@
 //! What a single dump means: severity of each thread, lock contention, findings.
 
 use crate::report::bytes;
+use crate::server::{self, Pool, Request};
 use crate::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -84,6 +85,10 @@ pub struct Analysis {
     pub stacks: Vec<Group>,
     pub findings: Vec<Finding>,
     pub gc: Option<GcRate>,
+    /// Largest first.
+    pub pools: Vec<Pool>,
+    /// Most threads first.
+    pub requests: Vec<Request>,
 }
 
 pub fn analyze(dump: &Dump) -> Analysis {
@@ -91,7 +96,10 @@ pub fn analyze(dump: &Dump) -> Analysis {
     let severity = severities(dump, &deadlocks);
     let monitors = monitors(dump);
     let gc = gc_rate(dump.gc_events.iter().rev());
-    let findings = findings(dump, &deadlocks, &monitors);
+    let pools = server::pools(dump, &severity);
+    let mut findings = findings(dump, &deadlocks, &monitors);
+    findings.extend(server::findings(dump, &severity, &pools));
+    findings.sort_by_key(|f| f.level);
     Analysis {
         methods: groups(dump, 1, |t| t.top_method().map(str::to_string)),
         stacks: groups(dump, 2, |t| {
@@ -103,6 +111,8 @@ pub fn analyze(dump: &Dump) -> Analysis {
         monitors,
         findings,
         gc,
+        requests: server::requests(dump),
+        pools,
     }
 }
 
@@ -513,7 +523,6 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let advice = "Judge these threads by their stack, not by their state. Take several javacores a few seconds apart to see which threads move.";
         add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), advice, vec![]);
     }
-    found.sort_by_key(|f| f.level);
     found
 }
 
