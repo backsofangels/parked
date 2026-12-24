@@ -48,15 +48,15 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-      - name: Build the application and its installer
+      - name: Build the application
         if: runner.os == 'Windows'
         working-directory: crates/app
-        run: npx --yes @tauri-apps/cli@2.13.1 build --ci -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --no-bundle -- --locked
 
-      - name: Build the AppImage and the .deb
+      - name: Build the AppImage
         if: runner.os == 'Linux'
         working-directory: crates/app
-        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles appimage,deb -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles appimage -- --locked
 
       # One universal .dmg for Apple Silicon and Intel.
       - name: Build the .dmg
@@ -83,12 +83,10 @@ jobs:
           case "$RUNNER_OS" in
             Windows)
               cp target/release/parked.exe "dist/$NAME.exe"
-              cp target/release/bundle/nsis/*-setup.exe "dist/$NAME-setup.exe"
               cp target/release/parked-cli.exe "dist/$CLI.exe"
               ;;
             Linux)
               cp target/release/bundle/appimage/*.AppImage "dist/$NAME.AppImage"
-              cp target/release/bundle/deb/*.deb "dist/$NAME.deb"
               cp target/release/parked-cli "dist/$CLI-linux"
               ;;
             macOS)
