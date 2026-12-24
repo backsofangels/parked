@@ -59,6 +59,7 @@ function facts(t, id, index) {
   return h(
     "dl.facts",
     null,
+    d.threads[index].label && row("Label", h("b", null, d.threads[index].label)),
     d.patterns.filter((p) => p.threads.includes(index)).map((p) => row("Pattern", h("b", null, p.name), p.description && ` ${p.description}`)),
     w && row(verb, lockText(w.lock), ", ", owner),
     t.holds.map((l) => {
