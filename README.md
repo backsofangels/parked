@@ -116,12 +116,12 @@ application logs with dumps in the middle of other lines. A file can hold more t
 The strip at the top counts threads by severity. Click a band to tear it off and see only
 those threads.
 
-![The strip with the Blocked band torn off, and the list below showing four blocked threads](docs/threads.png)
+![The strip with the Blocked band torn off, and the list below showing nine blocked threads](docs/threads.png)
 
 Compare marks the threads that stay in the same place from one dump to the next. It also
 works with one dump ticked. The time covered and the hang suspect filter are then left out.
 
-![Two dumps side by side, with 13 threads that have not moved](docs/compare.png)
+![Three dumps side by side, with 19 threads that look hung](docs/compare.png)
 
 Diagnosis names the current thread, the one that wrote the dump or crashed, and the inspector
 marks it. The JVM section lists the user limits (`ulimit`), the environment variables and the
@@ -136,6 +136,8 @@ For WebSphere Application Server, traditional and Liberty, Parked groups pool th
 not show a pool's maximum size, so Diagnosis only says when a request pool of four or more
 threads has no idle one. It also reports threads that wait in `FreePool` for a pooled
 connection. **Add WebSphere patterns** in Options adds three stack patterns.
+
+![The Pools tab, with three thread pools and the requests in progress grouped by class](docs/pools.png)
 
 Everything happens on your computer, and the app makes no network requests. Be careful when
 you share a javacore, because it contains the environment variables of the process, and
