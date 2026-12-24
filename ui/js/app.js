@@ -53,6 +53,7 @@ export function pick(dumpId, index) {
     state.only = null;
     refreshSearch();
     renderRail();
+    renderTabs();
     renderStrip();
     if (state.view !== "compare") renderView();
   }
@@ -212,9 +213,12 @@ async function report() {
 }
 
 function renderTabs() {
+  // A view with a condition leaves the bar, and is left, when the dump has nothing for it.
+  const shown = Object.entries(VIEWS).filter(([, v]) => !v.shown || v.shown(dump()));
+  if (!shown.some(([key]) => key === state.view)) state.view = "diagnosis";
   fill(
     $("tabs"),
-    Object.entries(VIEWS).map(([key, v]) =>
+    shown.map(([key, v]) =>
       h("button", { "data-key": `tab-${key}`, "aria-current": state.view === key && "page", disabled: !state.dumps.length, onclick: () => show(key) }, v.label),
     ),
   );

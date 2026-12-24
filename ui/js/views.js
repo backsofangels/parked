@@ -290,6 +290,49 @@ function monitors(d) {
   );
 }
 
+// Pools
+
+const hasPools = (d) => !!d && d.analysis.pools.length + d.analysis.requests.length > 0;
+
+function pools(d) {
+  const { pools, requests } = d.analysis;
+  const filter = (key, label, text, threads) =>
+    h("button.thread", { "data-key": key, title: `Show these threads`, onclick: () => show("threads", { only: { label, threads: new Set(threads) }, torn: [] }) }, text);
+  const number = (n) => h("td.numeric.value", null, n.toLocaleString("en"));
+  const head = (names, numbers) => h("thead", null, h("tr", null, names.map((n) => h("th", { scope: "col" }, n)), numbers.map((n) => h("th.numeric", { scope: "col" }, n))));
+  return h(
+    "div.page.wide",
+    null,
+    pools.length > 0 && [
+      heading("Thread pools"),
+      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size."),
+      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy"]), h("tbody", null, pools.map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy))))),
+    ],
+    requests.length > 0 && [
+      heading("Requests in progress"),
+      h("p", null, "Threads running the same servlet, with the top frame outside the Java runtime and the server that most of them share."),
+      h(
+        "table.plain",
+        null,
+        head(["Servlet or method", "Top frame outside the container"], ["Threads"]),
+        h(
+          "tbody",
+          null,
+          requests.map((r, i) =>
+            h(
+              "tr",
+              null,
+              h("td", null, filter(`request-${i}`, `Request: ${shortClass(r.label)}`, r.label, r.threads)),
+              h("td.value", null, r.app ? [r.app, r.app_threads < r.threads.length && ` (${r.app_threads} of ${r.threads.length})`] : "None"),
+              number(r.threads.length),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
 // Compare
 
 export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
@@ -487,6 +530,7 @@ export const VIEWS = {
   states: { label: "States", render: states },
   cpu: { label: "CPU", render: cpu, inspector: true },
   monitors: { label: "Monitors", render: monitors, inspector: true },
+  pools: { label: "Pools", render: pools, shown: hasPools },
   dumps: { label: "Dumps", render: dumpList },
   compare: { label: "Compare", render: compareView, inspector: true },
   memory: { label: "Memory", render: memory },
