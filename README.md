@@ -1,14 +1,46 @@
-# Parked
+<div align="center">
+
+<img src="docs/header.png" alt="Parked: thread dumps sorted like triage tags, with two tags knotted in a deadlock" width="100%">
+
+### Find the stuck threads, and who is holding them back.
+
+A desktop thread dump analyzer for the JVM, written in Rust. A successor to IBM's TMDA.
 
 [![CI](https://github.com/backsofangels/parked/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/backsofangels/parked?color=1b4591)](https://github.com/backsofangels/parked/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/backsofangels/parked/total?color=1a7a42)](https://github.com/backsofangels/parked/releases)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+![Rust](https://img.shields.io/badge/Rust-2024-000000?logo=rust&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-0078D4)
+![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
+
+[Download](#-download) · [Take a dump](#-take-a-dump) · [Features](#-what-it-shows) · [Reports](#-reports) · [Build](#-build-from-source)
+
+</div>
+
+---
 
 Parked reads Java thread dumps and tells you which threads are stuck and who is holding
-them back. It is a desktop app for Windows, macOS, and Linux, written in Rust and made to
-replace IBM Thread and Monitor Dump Analyzer for Java (TMDA).
+them back. It is a desktop app for Windows, macOS, and Linux, made to replace IBM Thread and
+Monitor Dump Analyzer for Java (TMDA).
 
-![A dump with two deadlocks, with the wait chain on the left and the selected thread's stack on the right](docs/diagnosis.png)
+## ✨ Highlights
 
-## Download
+| | |
+| --- | --- |
+| 🔒 **Deadlocks and lock chains** | Who holds each lock, and every thread waiting behind it. |
+| 🚦 **Triage by severity** | Deadlocked, blocked, waiting, runnable. Click a band to filter. |
+| 🔁 **Compare dumps** | Spot the threads that have not moved. |
+| 🧵 **Pools and requests** | Busy and idle threads, with WebSphere and Liberty support. |
+| 📄 **HTML reports** | One file, with passwords and tokens masked. Also from the command line. |
+| 🏠 **Stays on your machine** | No network requests. |
+
+![A deadlock between two threads, with the threads held back below it and the selected thread's stack on the right](docs/diagnosis.png)
+
+## 📦 Download
 
 Get the latest version from the [releases page](https://github.com/backsofangels/parked/releases/latest):
 
@@ -23,7 +55,8 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 
 The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later.
 
-### First run
+<details>
+<summary><b>First run on Windows, macOS, and Linux</b> (the files are not signed)</summary>
 
 **Windows.** The files are not signed, so SmartScreen may warn you the first time. The app
 needs WebView2, which comes with Windows 11.
@@ -49,7 +82,9 @@ xattr -d com.apple.quarantine Parked-cli-vX.Y.Z-macos
 chmod +x Parked-vX.Y.Z.AppImage Parked-cli-vX.Y.Z-linux
 ```
 
-## Take a dump
+</details>
+
+## 📸 Take a dump
 
 | JVM | Command |
 | --- | --- |
@@ -63,7 +98,7 @@ whether they move.
 Then drop the files on the window or press Ctrl+O (Cmd+O on macOS). Parked opens javacores, HotSpot dumps, and
 application logs with dumps in the middle of other lines. A file can hold more than one dump.
 
-## What it shows
+## 🔍 What it shows
 
 | Tab | Content |
 | --- | --- |
@@ -106,7 +141,7 @@ Everything happens on your computer, and the app makes no network requests. Be c
 you share a javacore, because it contains the environment variables of the process, and
 those may hold passwords.
 
-## Options
+## ⚙️ Options
 
 **Options** sets the severity colours, the default folder for Open dumps, and your stack
 patterns. Parked saves them to `settings.json` in the app's configuration folder:
@@ -125,7 +160,7 @@ frames may come between them.
 If `settings.json` cannot be read, Parked uses the defaults and renames the file to
 `settings.json.bad`. The app tells you when this happens.
 
-## Reports
+## 📄 Reports
 
 **Export report** saves the analysis as one HTML file that opens in any browser. It covers
 the dumps ticked in Compare. The report includes the user limits and the current thread. It
@@ -147,7 +182,7 @@ parked-cli javacore1.txt javacore2.txt report.html
 | 1 | A file could not be read, or the report could not be written. |
 | 2 | The arguments are wrong. |
 
-## Known limits
+## 🚧 Known limits
 
 - HotSpot prints the owners of `java.util.concurrent` locks only with `-l`. Without it,
   Parked shows the owner as unknown.
@@ -158,7 +193,7 @@ parked-cli javacore1.txt javacore2.txt report.html
   have a slightly different format that I have not been able to check on real files.
 - The macOS and Linux files are built and tested by CI only. Nobody has run them by hand.
 
-## Build from source
+## 🛠️ Build from source
 
 You need Rust and, depending on the system:
 
@@ -194,6 +229,6 @@ to GitHub builds the programs and publishes them as a release.
 The interface uses the Atkinson Hyperlegible fonts, under the SIL Open Font License (see
 `ui/fonts`).
 
-## License
+## ⚖️ License
 
 Apache License 2.0, see [LICENSE](LICENSE). The fonts keep their own license.
