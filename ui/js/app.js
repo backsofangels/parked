@@ -225,8 +225,10 @@ function renderNotice() {
     renderNotice();
   };
   const { failures, message } = state;
+  const group = (title, list) => list.length > 0 && [h("b", null, title), list.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message))];
+  const files = failures.filter((f) => !f.settings);
   const text = failures.length
-    ? h("div", null, h("b", null, `${plural(failures.length, "file")} could not be opened`), failures.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message)))
+    ? h("div", null, group(`${plural(files.length, "file")} could not be opened`, files), group("Problem with the settings", failures.filter((f) => f.settings)))
     : message && h("p", null, message.text);
   $("notice").className = failures.length ? "error" : (message?.kind ?? "");
   fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));

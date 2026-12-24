@@ -52,7 +52,8 @@ impl Pattern {
                 let l = l.trim();
                 normal(l.strip_prefix("at ").unwrap_or(l).trim())
             })
-            .filter(|l| !l.is_empty())
+            // `at` alone is what is left of `at ` once the line is trimmed.
+            .filter(|l| !l.is_empty() && l != "at")
             .collect()
     }
 
@@ -104,7 +105,7 @@ mod tests {
     fn rejects_blank_patterns_and_bad_colors() {
         let with = |p| Settings { patterns: vec![p], ..Default::default() }.checked();
         assert!(with(pattern("a.B")).is_ok());
-        assert!(with(pattern("  \n \t\n")).is_err());
+        assert!(with(pattern("  at \n \t\nat\n")).is_err());
         assert!(with(Pattern { name: " ".into(), frames: "a".into(), ..Default::default() }).is_err());
         let color = |c: &str| Settings { colors: [(Severity::Blocked, c.to_string())].into(), ..Default::default() }.checked();
         assert!(color("#C81e26").is_ok());

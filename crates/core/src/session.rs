@@ -82,6 +82,8 @@ pub struct ThreadView<'a> {
 pub struct Failure {
     pub path: String,
     pub message: String,
+    /// About the settings file, not about a dump the user tried to open.
+    pub settings: bool,
 }
 
 impl Session {
@@ -93,10 +95,10 @@ impl Session {
                 continue;
             }
             match std::fs::read(path) {
-                Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}") }),
+                Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}"), settings: false }),
                 Ok(bytes) => {
                     if !self.add(path, &decode(&bytes)) {
-                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file. Open a javacore, the output of jstack or jcmd, or a log that contains one.".into() });
+                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file. Open a javacore, the output of jstack or jcmd, or a log that contains one.".into(), settings: false });
                     }
                 }
             }

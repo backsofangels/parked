@@ -149,7 +149,7 @@ fn memory_node(tag: &str, rest: &str) -> Option<MemoryNode> {
     let (name, bytes) = left.rsplit_once(": ")?;
     let number = |s: &str| s.replace(',', "").parse().ok();
     Some(MemoryNode {
-        depth: tag[..1].parse().ok()?,
+        depth: tag.chars().next()?.to_digit(10)? as usize,
         name: name.to_string(),
         bytes: number(bytes)?,
         allocations: number(allocations.split(' ').next()?)?,
@@ -286,7 +286,8 @@ fn header(rest: &str, n: usize) -> Thread {
     };
     let attributes = &rest[split + 1..];
     let value = |key| between(attributes, key, ",").map(|v| v.trim_end_matches(')'));
-    let mut t = Thread::new(rest[1..split].to_string(), n);
+    // `split` is 0 when the opening quote is also the closing one.
+    let mut t = Thread::new(rest.get(1..split).unwrap_or_default().to_string(), n);
     t.id = value("J9VMThread:").or_else(|| value("TID:")).map(address).unwrap_or_default();
     t.priority = value("prio=").and_then(|v| v.parse().ok());
     t.raw_state = value("state:").unwrap_or("").to_string();
@@ -398,6 +399,14 @@ mod tests {
     use super::*;
 
     const HEAD: &str = "0SECTION       TITLE subcomponent dump routine\n";
+
+    #[test]
+    fn malformed_lines_do_not_panic() {
+        let text = format!("{HEAD}\u{FFFD}MEMUSER       +--A: 1 bytes / 1 allocations\n3XMTHREADINFO      \" J9VMThread:0x1\n");
+        let d = parse("x", &text).remove(0);
+        assert!(d.native_memory.is_empty());
+        assert_eq!((d.threads[0].name.as_str(), d.threads[0].id.as_str()), ("", "0x1"));
+    }
 
     #[test]
     fn class_initialization_names_its_owner() {
