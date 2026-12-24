@@ -22,8 +22,11 @@ export function dumpList() {
     const heap = () => {
       if (!d.heap) return missing();
       const used = h("span.value", null, bytes(d.heap.used));
-      return d.max_heap
-        ? [used, h("small", null, `${percent(d.heap.used, d.max_heap)} of ${bytes(d.max_heap)}`), meter(Math.min(d.heap.used, d.max_heap), d.max_heap)]
+      // The same limit as the heap finding in analysis.rs.
+      const soft = d.soft_max_heap != null && (d.max_heap == null || d.soft_max_heap < d.max_heap);
+      const limit = soft ? d.soft_max_heap : d.max_heap;
+      return limit
+        ? [used, h("small", null, `${percent(d.heap.used, limit)} of ${bytes(limit)}${soft ? " soft maximum" : ""}`), meter(Math.min(d.heap.used, limit), limit)]
         : [used, h("small", null, "Maximum not given")];
     };
     return h(
@@ -32,12 +35,12 @@ export function dumpList() {
       h(
         "td",
         null,
-        h("button.thread", { "data-key": `open-${d.id}`, "aria-current": d.id === state.current && "true", title: d.path }, clock(d)),
+        h("button.thread", { "data-key": `open-${d.id}`, "aria-label": `${days && d.time ? `${d.time.slice(0, 10)} ` : ""}${clock(d)}, ${d.label}`, "aria-current": d.id === state.current && "true", title: d.path }, clock(d)),
         h("small", null, days && d.time ? `${d.time.slice(0, 10)}, ${d.label}` : d.label),
       ),
       h("td.numeric", null, h("span.value", null, `${counts(d).runnable.toLocaleString("en")} / ${d.threads.length.toLocaleString("en")}`)),
       h("td", null, heap()),
-      h("td.numeric", null, gc ? [h("span.value", null, gc.collections.toLocaleString("en")), h("small", null, rate(gc.collections)), h("small", null, `in ${duration(gc.seconds * 1000)}`)] : missing()),
+      h("td.numeric", null, gc ? [h("span.value", null, gc.collections.toLocaleString("en")), h("small", null, rate(gc.collections)), gc.seconds >= 1 && h("small", null, `in ${duration(gc.seconds * 1000)}`)] : missing()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.allocation_failures.toLocaleString("en")), h("small", null, rate(gc.allocation_failures))] : missing()),
       // Without -l HotSpot does not name lock owners, so these two can be too low.
       h("td.numeric", null, h("span.value", null, new Set(contended.flatMap((m) => m.blocked)).size.toLocaleString("en")), !d.shows_synchronizers && h("small", null, "without -l")),
@@ -51,7 +54,7 @@ export function dumpList() {
     h(
       "p",
       null,
-      "Runnable counts the Runnable severity, as on the severity strip. Collections and allocation failures come from the recent history each dump keeps, so the time they cover differs.",
+      "Runnable counts the Runnable severity, as on the severity strip. Blocked on a lock counts threads queued on a lock the dump names, as in Monitors, so it can differ from the strip. Collections and allocation failures come from the recent history each dump keeps, so the time they cover differs.",
       state.dumps.some((d) => !d.shows_synchronizers) && " A dump taken without jstack -l does not name some lock owners, so its lock figures can be too low.",
     ),
     h(
