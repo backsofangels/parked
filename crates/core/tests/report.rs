@@ -49,3 +49,30 @@ fn findings_say_what_to_do() {
     assert!(html.contains("What to do:"));
     assert!(html.contains("jcmd &lt;pid&gt; Thread.print -l") && !html.contains("<pid>"));
 }
+
+#[test]
+fn secrets_in_arguments_and_command_line_are_hidden() {
+    let args = [
+        "-Ddb.password=s3cretOne",
+        "-Dapi.key=two words&more=s3cretTwo",
+        "-Ddb.url=jdbc:x://h/db?user=bob&password=s3cretThree&ssl=true",
+        "-Dproxy=http://bob:s3cretFour@host:80/p",
+        "-Djavax.net.ssl.keyStore=/etc/store.jks",
+        "-Xmx512m",
+    ];
+    let command = format!("java {} -Dq.token=\"s3cret Five\" com.example.Main --password s3cretSix -token=s3cretSeven", args.join(" "));
+    let user_args: String = args.iter().map(|a| format!("2CIUSERARG               {a}\n")).collect();
+    let text = format!(
+        "0SECTION       TITLE subcomponent dump routine\n1CICMDLINE     {command}\n1CIUSERARGS    UserArgs:\n{user_args}\
+         0SECTION       THREADS subcomponent dump routine\n3XMTHREADINFO      \"main\" J9VMThread:0x1, j9thread_t:0x2, java/lang/Thread:0x3, state:R, prio=5\n"
+    );
+    let dumps = dump_core::parse("javacore.txt", &text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(!html.contains("s3cret"), "{html}");
+    assert!(!html.contains("two words") && !html.contains("Five"), "{html}");
+    for kept in ["keyStore=/etc/store.jks", "-Xmx512m", "com.example.Main", "user=bob", "ssl=true", "bob:****@host:80/p", "-Ddb.password=****"] {
+        assert!(html.contains(kept), "{kept} missing");
+    }
+    assert_eq!(dumps[0].arguments, args);
+}

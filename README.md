@@ -95,6 +95,9 @@ those may hold passwords.
 **Export report** saves the analysis as one HTML file that opens in any browser. It covers
 the dumps ticked in Compare.
 
+Passwords and tokens in the JVM arguments and command line are written as `****`, matched by
+name and URL shape. Check the file before you forward it.
+
 To do the same from a script:
 
 ```
