@@ -76,3 +76,17 @@ fn secrets_in_arguments_and_command_line_are_hidden() {
     }
     assert_eq!(dumps[0].arguments, args);
 }
+
+#[test]
+fn current_thread_and_user_limits_are_shown_as_text() {
+    let text = "0SECTION       TITLE subcomponent dump routine\n\
+        2CIUSERLIMIT   <img>                    <b>            <i>\n\
+        1XMCURTHDINFO  Current thread\n\
+        3XMTHREADINFO      \"<main>\" J9VMThread:0x1, j9thread_t:0x2, java/lang/Thread:0x3, state:R, prio=5\n\
+        1XMTHDINFO     Thread Details\n";
+    let dumps = dump_core::parse("javacore.txt", text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(html.contains("<dt>Current thread</dt><dd><a href=\"#d0-t0\">&lt;main&gt;</a></dd>"), "{html}");
+    assert!(html.contains("<td>&lt;img&gt;</td><td class=\"n\">&lt;b&gt;</td><td class=\"n\">&lt;i&gt;</td>"), "{html}");
+}

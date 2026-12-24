@@ -82,18 +82,46 @@ those threads.
 
 ![The strip with the Blocked band torn off, and the list below showing four blocked threads](docs/threads.png)
 
-Compare marks the threads that stay in the same place from one dump to the next.
+Compare marks the threads that stay in the same place from one dump to the next. It also
+works with one dump ticked. The time covered and the hang suspect filter are then left out.
 
 ![Two dumps side by side, with 13 threads that have not moved](docs/compare.png)
+
+Diagnosis names the current thread, the one that wrote the dump or crashed, and the inspector
+marks it. The JVM section lists the user limits (`ulimit`) and the number of loaded classes,
+when the javacore has them.
+
+Diagnosis also lists your stack patterns, with the number of threads that match each. The
+Threads tab gets a Pattern column when a pattern matches.
 
 Everything happens on your computer, and the app makes no network requests. Be careful when
 you share a javacore, because it contains the environment variables of the process, and
 those may hold passwords.
 
+## Options
+
+**Options** sets the severity colours, the default folder for Open dumps, and your stack
+patterns. Parked saves them to `settings.json` in the app's configuration folder:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\io.github.backsofangels.parked` |
+| macOS | `~/Library/Application Support/io.github.backsofangels.parked` |
+| Linux | `~/.config/io.github.backsofangels.parked` |
+
+A pattern has a name, an optional description, and one or more frames, one per line. A
+frame can be copied from a dump, with or without the `at`. Matching is case-sensitive plain
+text. Each line must appear in a Java frame of the thread, in the order written, and other
+frames may come between them.
+
+If `settings.json` cannot be read, Parked uses the defaults and renames the file to
+`settings.json.bad`. The app tells you when this happens.
+
 ## Reports
 
 **Export report** saves the analysis as one HTML file that opens in any browser. It covers
-the dumps ticked in Compare.
+the dumps ticked in Compare. The report includes the user limits and the current thread. It
+keeps the default colours and does not show patterns.
 
 Passwords and tokens in the JVM arguments and command line are written as `****`, matched by
 name and URL shape. Check the file before you forward it.

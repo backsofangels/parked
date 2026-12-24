@@ -13,6 +13,7 @@ colors:
   waiting: "#f5b700"
   runnable: "#1a7a42"
   internal: "#dfe5ee"
+  track: "#dfe5ee"
   ink: "#17181a"
   muted: "#4d586b"
   card: "#ffffff"
@@ -186,12 +187,15 @@ These are the severity colours, from worst to least urgent.
 - **Runnable Green** (`runnable`): threads that run or are ready to run. White text.
 
 ### Neutral
-- **No-Stack Grey** (`internal`): threads without a Java stack. It is the fifth band, but it is not a severity alarm. It is also the empty part of a memory bar.
+- **No-Stack Grey** (`internal`): threads without a Java stack. It is the fifth band, but it is not a severity alarm. The empty part of a memory bar has the same default colour but its own token (`track`), so an override never changes it.
 - **Ink** (`ink`): body text, headings, and printed labels. It has the same value as Deadlocked Black; the difference is use.
 - **Muted Slate** (`muted`): secondary text, field labels, table headers, and JDK frames in a stack.
 - **Card White** (`card`): the main background, and text on dark fills.
 - **Hairline** (`line`): dividers between rows, sections, and panels.
 - **Control Line** (`control-line`): the edge of buttons and the search field, 3.6:1 on white.
+
+### User Colours
+The five severity colours above are defaults, and the user can replace any of them in Options. Text on a custom colour is white when the contrast is at least 4.5:1, and black otherwise. Hover moves 15% away from the text colour. Each severity has three CSS properties that change together: the fill, `--on-*` for text, and `--*-hover`. The exported report keeps the default colours.
 
 ### Named Rules
 **The Severity Only Rule.** Red, yellow, green, and solid black fills mean thread severity and nothing else. Ink text and ink outlines are allowed, because they are not fills.
@@ -267,7 +271,7 @@ Plain and compact.
 - **Default:** white with Ambulance Blue text and 3px 12px padding.
 - **Hover / Active / Focus:** Pale Tint with a Pen Blue edge on hover, Selected Blue when pressed, and a 2px Pen Blue outline with a 2px gap for keyboard focus. The outline is white on the rail.
 - **Rail primary:** "Open dumps" is white, 38px high, and full width.
-- **Rail quiet:** "Export report" is an outline on the shell with white text.
+- **Rail quiet:** "Options" and "Export report" are an outline on the shell with white text.
 - **Disabled:** 55% opacity.
 
 ### Switch
@@ -276,6 +280,10 @@ Two joined buttons choose between two views of the same data. The active side is
 ### Chips
 - **Severity tag:** a small solid label with the severity word inside. It is not a control.
 - **Filter chip:** Selected Blue with a Pen Blue edge and a close icon. Clicking it removes the filter.
+- **Current thread:** a Pen Blue outline with the words "Current thread" beside the state in the inspector. It is not a control.
+
+### User Patterns
+Patterns the user names are printed labels: sans, never shortened like method names, and never in severity colours. Diagnosis lists them with a thread count. The thread table has a Pattern column only when the dump has a match.
 
 ### Cards / Containers
 - **Dump card:** time, file name, thread count, and a small severity bar. The current card is white; the others are Raised Shell.
@@ -286,6 +294,11 @@ Two joined buttons choose between two views of the same data. The active side is
 - **Search:** 34px high, white, 4px corners, with a search icon on the left and slate placeholder text.
 - **Focus:** the same 2px Pen Blue outline as buttons.
 - **Checkbox:** the native control at 16px, coloured Pen Blue, always with a text label.
+- **Text field and text area:** the same edge and corners as search, with the label above. Stack frames use the monospace face in ink.
+- **Colour:** the native control at 48 by 30px, beside a sample tag and a Reset button.
+
+### Dialog
+Options is the only dialog. It is centred, at most 640px wide, with 4px corners, a Control Line edge, a shell-tinted backdrop, and no shadow. The title and the buttons stay in place while the middle scrolls. A save error sits above the buttons with an ink border and a warning icon, and typed text is kept.
 
 ### Navigation
 Tabs are text buttons in slate. The current tab is Ambulance Blue with a 3px line below it. Hover shows a pale line. Tabs are disabled until a dump is open.
@@ -312,7 +325,7 @@ Dump text is untrusted. In the app it always goes into the page as text nodes or
 - **Do** put dump text in the app through text nodes, and escape it in the report.
 - **Do** keep table rows at 32px, because the table draws only the visible rows.
 - **Do** say in words when something is unknown or missing.
-- **Do** keep severity colours the same in the app and in the report.
+- **Do** keep the default severity colours the same in the app and in the report.
 
 ### Don't:
 - **Don't** use red, yellow, green, or a solid black fill for anything except thread severity, including errors, success messages, and buttons.

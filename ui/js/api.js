@@ -9,6 +9,8 @@ export const thread = (id, index) => invoke("thread", { id, index });
 export const search = (id, query) => invoke("search", { id, query });
 export const compare = (ids) => invoke("compare", { ids });
 export const exportReport = (ids) => invoke("export_report", { ids });
+export const saveSettings = (settings) => invoke("save_settings", { settings });
+export const pickFolder = () => invoke("pick_folder");
 
 export function onDrag({ enter, leave, drop }) {
   const { listen } = window.__TAURI__.event;

@@ -152,6 +152,9 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     for (name, value) in facts.into_iter().chain(dump.cause.as_ref().map(|c| ("Reason", c))).filter(|(_, v)| !v.is_empty()) {
         *out += &format!("<dt>{name}</dt><dd class=\"value\">{}</dd>", Text(value));
     }
+    if let Some(i) = dump.current_thread {
+        *out += &format!("<dt>Current thread</dt><dd>{}</dd>", link(i));
+    }
     *out += "</dl><ul class=\"strip\">";
     for (severity, class, label) in SEVERITIES {
         let n = analysis.severity.iter().filter(|s| **s == severity).count();
@@ -192,7 +195,7 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
 
     memory(out, dump, analysis);
 
-    if !dump.info.is_empty() || !dump.arguments.is_empty() {
+    if !dump.info.is_empty() || !dump.arguments.is_empty() || !dump.limits.is_empty() {
         let mut secrets = Vec::new();
         let arguments: Vec<String> = dump.arguments.iter().map(|a| mask::argument(a, &mut secrets)).collect();
         *out += "<h3>JVM</h3><dl>";
@@ -200,6 +203,13 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
             *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::line(value, &secrets)));
         }
         *out += "</dl>";
+        if !dump.limits.is_empty() {
+            *out += "<table><thead><tr><th scope=\"col\">User limit</th><th class=\"n\" scope=\"col\">Soft</th><th class=\"n\" scope=\"col\">Hard</th></tr></thead><tbody>";
+            for l in &dump.limits {
+                *out += &format!("<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>", Text(&l.name), Text(&l.soft), Text(&l.hard));
+            }
+            *out += "</tbody></table>";
+        }
         if !arguments.is_empty() {
             *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(arguments.len(), "JVM argument"), Text(arguments.join("\n")));
         }

@@ -1,6 +1,7 @@
 import * as api from "./api.js";
 import { SEVERITIES, SEVERITY, fill, h, icon, plural } from "./dom.js";
 import { inspector } from "./inspector.js";
+import { applyColours, openOptions } from "./options.js";
 import { VIEWS, welcome } from "./views.js";
 
 /** Everything the interface shows follows from this object. */
@@ -23,6 +24,7 @@ export const state = {
   busy: false,
   failures: [],
   message: null,
+  settings: null, // null until the backend answers, so that Save cannot overwrite what was never read
 };
 
 const $ = (id) => document.getElementById(id);
@@ -88,15 +90,22 @@ export async function recompare() {
   state.comparison = ids.length ? await api.compare(ids) : null;
 }
 
+/** Takes a response of the backend: every one carries the settings and all the dumps. */
+export function apply({ dumps, failures, settings }) {
+  state.dumps = dumps;
+  state.failures = failures;
+  state.settings = settings;
+  applyColours(settings.colors);
+}
+
 async function load(request) {
   state.busy = true;
   state.message = null;
   renderRail();
   try {
     const before = new Set(state.dumps.map((d) => d.id));
-    const { dumps, failures } = await request;
-    state.dumps = dumps;
-    state.failures = failures;
+    apply(await request);
+    const { dumps } = state;
     const added = dumps.filter((d) => !before.has(d.id));
     if (!dump() || added.length) {
       state.current = (added[0] ?? dumps[0])?.id ?? null;
@@ -178,6 +187,7 @@ function renderRail() {
       }),
     ),
     state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+    h("button.quiet", { "data-key": "options", disabled: state.busy || !state.settings, onclick: openOptions }, icon("options"), "Options"),
   );
 }
 
@@ -215,8 +225,10 @@ function renderNotice() {
     renderNotice();
   };
   const { failures, message } = state;
+  const group = (title, list) => list.length > 0 && [h("b", null, title), list.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message))];
+  const files = failures.filter((f) => !f.settings);
   const text = failures.length
-    ? h("div", null, h("b", null, `${plural(failures.length, "file")} could not be opened`), failures.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message)))
+    ? h("div", null, group(`${plural(files.length, "file")} could not be opened`, files), group("Problem with the settings", failures.filter((f) => f.settings)))
     : message && h("p", null, message.text);
   $("notice").className = failures.length ? "error" : (message?.kind ?? "");
   fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
@@ -266,7 +278,7 @@ export function renderInspector() {
   if (!panel.hidden) inspector(panel);
 }
 
-function render() {
+export function render() {
   renderRail();
   renderTabs();
   renderNotice();
@@ -276,12 +288,13 @@ function render() {
 }
 
 const dropZone = (on) => document.body.classList.toggle("dragging", on);
+const modal = () => document.querySelector("dialog[open]");
 api.onDrag({
-  enter: () => dropZone(true),
+  enter: () => dropZone(!modal()),
   leave: () => dropZone(false),
   drop: (paths) => {
     dropZone(false);
-    load(api.openPaths(paths));
+    if (!modal()) load(api.openPaths(paths));
   },
 });
 
@@ -289,9 +302,10 @@ document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey)) return;
   if (e.key === "o") {
     e.preventDefault();
-    if (!state.busy) load(api.openDialog());
+    if (!state.busy && !modal()) load(api.openDialog());
   } else if (e.key === "f" && state.dumps.length) {
     e.preventDefault();
+    if (modal()) return;
     if (state.view !== "threads") show("threads");
     document.querySelector("#view input[type=search]")?.focus();
   }

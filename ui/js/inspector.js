@@ -11,12 +11,13 @@ export async function inspector(panel) {
   const mine = ++turn;
   const t = await api.thread(id, index);
   if (mine !== turn || !t) return; // another thread was chosen meanwhile
-  fill(panel, header(t), history(id, index), facts(t, id), stack(t));
+  fill(panel, header(t, dump(id).current_thread === index), history(id, index), facts(t, id, index), stack(t));
   panel.scrollTop = 0;
 }
 
-function header(t) {
-  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.raw_state ? t.state_text : "State not given")));
+function header(t, current) {
+  const marker = current && h("span.current", { title: "The JVM names this thread as current in this dump" }, "Current thread");
+  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.raw_state ? t.state_text : "State not given"), marker));
 }
 
 /** The same thread in every compared dump: colour is severity, a joined edge is the same stack. */
@@ -41,7 +42,7 @@ function history(id, index) {
   );
 }
 
-function facts(t, id) {
+function facts(t, id, index) {
   const d = dump(id);
   const monitors = d.analysis.monitors;
   const same = (a, b) => a.id === b.id && a.class === b.class;
@@ -58,6 +59,7 @@ function facts(t, id) {
   return h(
     "dl.facts",
     null,
+    d.patterns.filter((p) => p.threads.includes(index)).map((p) => row("Pattern", h("b", null, p.name), p.description && ` ${p.description}`)),
     w && row(verb, lockText(w.lock), ", ", owner),
     t.holds.map((l) => {
       const blocked = monitors.find((m) => same(m.lock, l))?.blocked ?? [];
