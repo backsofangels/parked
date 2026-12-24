@@ -195,9 +195,11 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
 
     memory(out, dump, analysis);
 
-    if !dump.info.is_empty() || !dump.arguments.is_empty() || !dump.limits.is_empty() {
+    if !dump.info.is_empty() || !dump.arguments.is_empty() || !dump.limits.is_empty() || !dump.env.is_empty() {
         let mut secrets = Vec::new();
+        // Every secret is collected before anything is written.
         let arguments: Vec<String> = dump.arguments.iter().map(|a| mask::argument(a, &mut secrets)).collect();
+        let env: Vec<String> = dump.env.iter().map(|v| mask::variable(&v.name, &v.value, &mut secrets)).collect();
         *out += "<h3>JVM</h3><dl>";
         for (name, value) in &dump.info {
             *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::line(value, &secrets)));
@@ -211,7 +213,11 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
             *out += "</tbody></table>";
         }
         if !arguments.is_empty() {
-            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(arguments.len(), "JVM argument"), Text(arguments.join("\n")));
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(arguments.len(), "JVM argument"), Text(mask::hide(&arguments.join("\n"), &secrets)));
+        }
+        if !env.is_empty() {
+            let lines: Vec<String> = dump.env.iter().zip(&env).map(|(v, value)| format!("{}={}", v.name, mask::hide(value, &secrets))).collect();
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(lines.len(), "environment variable"), Text(lines.join("\n")));
         }
     }
 

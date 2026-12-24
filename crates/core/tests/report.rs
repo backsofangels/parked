@@ -90,3 +90,61 @@ fn current_thread_and_user_limits_are_shown_as_text() {
     assert!(html.contains("<dt>Current thread</dt><dd><a href=\"#d0-t0\">&lt;main&gt;</a></dd>"), "{html}");
     assert!(html.contains("<td>&lt;img&gt;</td><td class=\"n\">&lt;b&gt;</td><td class=\"n\">&lt;i&gt;</td>"), "{html}");
 }
+
+#[test]
+fn secrets_in_environment_variables_are_hidden() {
+    let env = [
+        "DB_PASSWORD=s3cretOne",
+        "DB_PASS=s3cretTwo",
+        "REGISTRY_AUTH=s3cretThree",
+        "JAVA_OPTS=-Xmx1g -Ddb.password=s3cretFour -Dmail.smtp.auth=true",
+        "BROKERS=amqp://u:s3cretFive@h1,amqp://u:s3cretSix@h2",
+        "CONNECTION=Server=db;Password=s3cret with spaces;Timeout=5",
+        "ODBC=Driver=x;PWD=s3cretSeven;",
+        "OPENJ9_JAVA_COMMAND_LINE=java -Dq.token=\"s3cret Eight\" Main",
+        "PWD=/home/demo",
+        "OLDPWD=/tmp/old",
+        "PATH=/usr/bin:/bin",
+        "HTML=<img>",
+    ];
+    let lines: String = env.iter().map(|v| format!("2CIENVVAR      {v}\n")).collect();
+    let text = format!(
+        "0SECTION       TITLE subcomponent dump routine\n1CICMDLINE     java -Da=s3cretOne -Db=s3cretFour Main\n1CIUSERARGS    UserArgs:\n\
+         2CIUSERARG               -Dcopy=s3cretTwo\n2CIUSERARG               -Dq.token=\"s3cret Eight\"\n{lines}\
+         0SECTION       THREADS subcomponent dump routine\n3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n"
+    );
+    let dumps = dump_core::parse("javacore.txt", &text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(!html.contains("s3cret") && !html.contains("with spaces") && !html.contains("Eight"), "{html}");
+    for kept in [
+        "12 environment variables",
+        "DB_PASSWORD=****",
+        "-Xmx1g",
+        "-Dmail.smtp.auth=true",
+        "Server=db;Password=****;Timeout=5",
+        "\nPWD=/home/demo",
+        "OLDPWD=/tmp/old",
+        "PATH=/usr/bin:/bin",
+        "HTML=&lt;img&gt;",
+    ] {
+        assert!(html.contains(kept), "{kept} missing in {html}");
+    }
+}
+
+#[test]
+fn secrets_that_no_argument_list_repeats_are_hidden() {
+    // Program arguments, so nothing but the command line and the variables name them.
+    let text = "0SECTION       TITLE subcomponent dump routine\n\
+        1CICMDLINE     java -Dmail.smtp.auth=true Main --password s3cretOne\n\
+        2CIENVVAR      DB_PASSWORD=password\n\
+        2CIENVVAR      APP_ARGS=\"--user bob --password s3cretTwo\"\n\
+        2CIENVVAR      QUOTED='-Xmx1g -Dfoo=bar -Ddb.password=s3cretThree'\n\
+        2CIENVVAR      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true\n\
+        3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n";
+    let dumps = dump_core::parse("javacore.txt", text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(!html.contains("s3cret"), "{html}");
+    assert!(html.contains("-Dmail.smtp.auth=true") && html.contains("--user bob"), "{html}");
+}

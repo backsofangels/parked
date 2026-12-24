@@ -108,6 +108,24 @@ fn user_limits() {
 }
 
 #[test]
+fn environment_variables() {
+    let text = "0SECTION       TITLE subcomponent dump routine\n\
+        1CIENVVARS     Environment Variables\n\
+        2CIENVVAR      B=x=y\n\
+        2CIENVVAR      EMPTY=\n\
+        2CIENVVAR      no equals sign\n\
+        2CIENVVAR      A=two words\n\
+        3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n";
+    let d = parse("x", text).remove(0);
+    let env: Vec<_> = d.env.iter().map(|v| (v.name.as_str(), v.value.as_str())).collect();
+    assert_eq!(env, [("B", "x=y"), ("EMPTY", ""), ("A", "two words")]);
+    let fixture = load("openj9-1.txt");
+    assert_eq!(fixture.env.len(), 6);
+    assert_eq!((fixture.env[0].name.as_str(), fixture.env[0].value.as_str()), ("MSYSTEM", "MINGW64"));
+    assert!(load("hotspot21-plain.txt").env.is_empty());
+}
+
+#[test]
 fn loaded_classes_are_summed_per_dump() {
     let classes = |d: &Dump| d.info.iter().filter(|i| i.0 == "Loaded classes").map(|i| i.1.clone()).collect::<Vec<_>>();
     for name in ["openj9-1.txt", "openj9-2.txt"] {

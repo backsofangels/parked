@@ -48,6 +48,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             "1CIJAVAVERSION" => dump.jvm = rest.to_string(),
             "1CIUSERARGS" | "1CIENVVARS" | "1CIUSERLIMITS" | "1CISYSINFO" | "1CICPUINFO" | "1CIIGNOREDARGS" => {}
             "2CIUSERARG" => dump.arguments.push(rest.to_string()),
+            "2CIENVVAR" => dump.env.extend(rest.split_once('=').map(|(name, value)| EnvVar { name: name.to_string(), value: value.to_string() })),
             "2CIUSERLIMIT" => dump.limits.extend(limit(rest)),
             // Why there are no limits, or why one of them is missing.
             "2CIULIMITERR" => info(dump, "User limits", rest),
