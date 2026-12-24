@@ -100,3 +100,65 @@ fn waiting_for_a_signal_is_not_a_deadlock() {
     assert!(a.deadlocks.is_empty());
     assert_eq!(a.severity, [Severity::Waiting, Severity::Blocked]);
 }
+
+#[test]
+fn every_finding_of_the_fixtures_has_advice() {
+    for file in ["hotspot21-l-1.txt", "hotspot21-l-2.txt", "hotspot21-plain.txt", "openj9-1.txt", "openj9-2.txt"] {
+        let (_, a) = load(file);
+        assert!(!a.findings.is_empty() && a.findings.iter().all(|f| !f.advice.is_empty()), "{file}");
+    }
+    // Synchronized and java.util.concurrent cycles get different advice.
+    for file in ["hotspot21-l-1.txt", "openj9-1.txt"] {
+        let (d, a) = load(file);
+        let advice = |name: &str| a.findings.iter().find(|f| f.title.starts_with("Deadlock") && names(&d, &f.threads).iter().any(|n| n == name)).unwrap().advice;
+        assert!(advice("order-writer").contains("cannot be interrupted"), "{file}");
+        assert!(advice("juc-a").starts_with("Usually only a restart ends this. To stop") && advice("juc-a").contains("tryLock"), "{file}");
+    }
+}
+
+#[test]
+fn advice_fits_the_cause() {
+    const JAVACORE: &str = "0SECTION       TITLE subcomponent dump routine\n";
+    let core = |lines: &str| format!("{JAVACORE}{lines}");
+    let thread = |name: &str, id: u32| format!("3XMTHREADINFO      \"{name}\" J9VMThread:0x{id:016X}, omrthread_t:0x1, java/lang/Thread:0x2, state:R, prio=5\n4XESTACKTRACE                at a/B.c(B.java:1)\n");
+    let event = |event: &str| core(&format!("1TISIGINFO     Dump Event {event} received\n{}", thread("t", 1)));
+    let oom = |detail: &str| event(&format!("\"systhrow\" (00040000) Detail \"java/lang/OutOfMemoryError\" \"{detail}\""));
+    let blocked_on = |owner: &str| core(&format!("{}3XMTHREADBLOCK     Blocked on: a/L@0x1 Owned by: {owner}\n", thread("w", 1)));
+    // A HotSpot holder of lock 0x0a, in the given state, with one thread blocked on it.
+    let holder = |state: &str, extra: &str| {
+        format!("\"h\" #1 prio=5 tid=0x1 nid=0x1 runnable [0x2]\n   java.lang.Thread.State: {state}\n\tat a.B.c(B.java:1)\n{extra}\t- locked <0x0a> (a L)\n\n\"w\" #2 prio=5 tid=0x2 nid=0x2 waiting for monitor entry [0x2]\n   java.lang.Thread.State: BLOCKED (on object monitor)\n\tat a.B.d(B.java:2)\n\t- waiting to lock <0x0a> (a L)\n")
+    };
+    let class_init = |name: &str, id: u32, other: &str| format!("{}3XMTHREADBLOCK     Waiting on: java/lang/J9VMInternals$ClassInitializationLock@0x{id} Owned by: <unowned> Initializing thread: \"{other}\"\n", thread(name, id));
+
+    let cases = [
+        (oom("Java heap space"), "ran out of memory", "Find what fills the heap"),
+        (oom("Failed to create a thread: retVal -1"), "ran out of memory", "could not start a new thread"),
+        (oom("native memory exhausted"), "ran out of memory", "outside the Java heap"),
+        (oom("GC overhead limit exceeded"), "ran out of memory", "Read the full OutOfMemoryError"),
+        (event("\"gpf\" (00002000)"), "crashed", "GPINFO"),
+        (event("\"abort\" (00004000)"), "crashed", "An abort can come"),
+        (core(&format!("1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: 90 (0x5A)\n{}", thread("t", 1))), "heap is 90% full", "not yet a problem"),
+        (holder("RUNNABLE", ""), "h holds back", "stack does not change"),
+        (holder("TIMED_WAITING (sleeping)", ""), "h holds back", "It sleeps"),
+        (holder("WAITING (parking)", ""), "h holds back", "waiting for something else"),
+        (holder("BLOCKED (on object monitor)", "\t- waiting to lock <0x0b> (a M)\n"), "h holds back", "needs another lock"),
+        (core("3LKMONOBJECT       a/L@0x1: Flat locked by \"h\" (J9VMThread:0x0000000000000001), entry count 1\n3LKWAITER                \"w\" (J9VMThread:0x0000000000000002)\n3XMTHREADINFO      \"h\" J9VMThread:0x0000000000000001, state:R, prio=5\n3XMTHREADINFO      \"w\" J9VMThread:0x0000000000000002, state:B, prio=5\n"), "h holds back", "does not show why"),
+        (blocked_on("\"ghost\" (J9VMThread:0x0000000000999900, java/lang/Thread:0x3)"), "No visible owner", "Search the dump file for that owner"),
+        (blocked_on("<unowned>"), "No visible owner", "released just before the dump"),
+        (blocked_on("<unknown>"), "No visible owner", "virtual thread"),
+        (core(&format!("{}{}", class_init("a", 1, "b"), class_init("b", 2, "a"))), "Deadlock", "static initializers"),
+        (core(&format!("1LKDEADLOCK    Deadlock detected !!!\n2LKDEADLOCKTHR  Thread \"t\" (0x1)\n{}", thread("t", 1))), "JVM reports a deadlock", "Deadlock detected"),
+        (core(&format!("1CIJAVAVERSION JRE 1.6.0 Linux\n{}", thread("t", 1))), "may have been running", "by their stack"),
+    ];
+    for (text, title, advice) in cases {
+        let a = analyze(&parse("x", &text)[0]);
+        let found = a.findings.iter().find(|f| f.title.contains(title)).unwrap_or_else(|| panic!("{title}: {text}"));
+        assert!(found.advice.contains(advice), "{title}: {}", found.advice);
+    }
+
+    let detail = |owner: &str| analyze(&parse("x", &blocked_on(owner))[0]).findings[0].detail.clone();
+    assert!(detail("\"ghost\" (J9VMThread:0x0000000000999900)").starts_with("The dump gives the owner as 0x999900,"));
+    assert_eq!(detail("<unowned>"), "The dump shows this lock without an owner.");
+    let (_, plain) = load("hotspot21-plain.txt");
+    assert!(plain.findings.iter().any(|f| f.detail == "This dump does not list the owners of java.util.concurrent locks."));
+}

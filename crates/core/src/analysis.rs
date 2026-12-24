@@ -48,6 +48,8 @@ pub struct Finding {
     pub level: Level,
     pub title: String,
     pub detail: String,
+    /// What the reader should do next. Never empty, never contains text from the dump.
+    pub advice: &'static str,
     pub threads: Vec<usize>,
     /// The one of `threads` that holds what the others need.
     pub holder: Option<usize>,
@@ -265,7 +267,7 @@ pub(crate) fn is_jdk(frame: &str) -> bool {
 
 fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<Finding> {
     let mut found = Vec::new();
-    let mut add = |level, holder, title: String, detail: String, threads| found.push(Finding { level, holder, title, detail, threads });
+    let mut add = |level, holder, title: String, detail: String, advice, threads| found.push(Finding { level, holder, title, detail, advice, threads });
     let name = |i: usize| dump.threads[i].name.as_str();
     let waiters = waiters(dump);
 
@@ -283,22 +285,40 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             n => format!(" {} stuck behind them.", if n == 1 { "1 more thread is".into() } else { format!("{n} more threads are") }),
         };
         let title = format!("Deadlock: {} wait for each other", count(cycle.len(), "thread"));
-        add(Level::Critical, None, title, format!("{}.{queue}", steps.join("; ")), cycle.clone());
+        let waits = || cycle.iter().filter_map(|i| dump.threads[*i].waiting.as_ref());
+        let advice = if waits().any(|w| w.lock.class.contains("ClassInitializationLock")) {
+            "Usually only a restart ends this. At least one thread waits for another to finish initializing a class. To stop it coming back, remove the circular dependency between the static initializers."
+        } else if waits().all(|w| w.kind == WaitKind::Park) {
+            // `lockInterruptibly` waits can be interrupted, so say nothing about that.
+            "Usually only a restart ends this. To stop it coming back, make every thread take these locks in the same order, or use tryLock with a timeout."
+        } else {
+            "Usually only a restart ends this: a thread waiting for a synchronized lock cannot be interrupted. To stop it coming back, make every thread take these locks in the same order, or use tryLock with a timeout."
+        };
+        add(Level::Critical, None, title, format!("{}.{queue}", steps.join("; ")), advice, cycle.clone());
     }
     // The JVM can see cycles that the thread list does not explain.
     if dump.jvm_deadlocks.len() > deadlocks.len() {
         for names in &dump.jvm_deadlocks {
             let threads: Vec<usize> = names.iter().filter_map(|n| dump.unique_name(n)).collect();
             if !deadlocks.iter().any(|c| threads.iter().any(|t| c.contains(t))) {
-                add(Level::Critical, None, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), threads);
+                let advice = match dump.format {
+                    Format::HotSpot => "Search the dump file for \"Java-level deadlock\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
+                    Format::Javacore => "Search the dump file for \"Deadlock detected\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
+                };
+                add(Level::Critical, None, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), advice, threads);
             }
         }
     }
     if let Some(cause) = &dump.cause {
         if cause.contains("OutOfMemoryError") {
-            add(Level::Critical, None, "The JVM ran out of memory".into(), cause.clone(), vec![]);
+            add(Level::Critical, None, "The JVM ran out of memory".into(), cause.clone(), memory_advice(cause), vec![]);
         } else if cause.contains("\"gpf\"") || cause.contains("\"abort\"") {
-            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), vec![]);
+            let advice = if cause.contains("\"gpf\"") {
+                "Open the GPINFO section of the javacore and find the failing module. If it is a native library or a driver, update it or report the crash to its vendor. If it belongs to the JVM, install the latest update and, if it happens again, send the javacore and the core dump to the JVM vendor."
+            } else {
+                "An abort can come from native code, from the JVM itself, or from a signal sent by another process. Check the error output of the process just before the time of this dump, and the native stack under \"Current thread\" in the javacore if there is one. Keep the core dump."
+            };
+            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), advice, vec![]);
         }
     }
 
@@ -313,15 +333,31 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let doing = application_method(t).map_or("It shows no Java stack.".into(), |m| format!("It is {} in {m}.", describe(t.state)));
         let mut threads = vec![i];
         threads.extend(&stuck);
-        add(Level::Warning, Some(i), format!("{} holds back {}", t.name, count(stuck.len(), "thread")), doing, threads);
+        add(Level::Warning, Some(i), format!("{} holds back {}", t.name, count(stuck.len(), "thread")), doing, holder_advice(t), threads);
     }
-    for m in monitors.iter().filter(|m| m.owner.thread().is_none() && !m.blocked.is_empty()) {
+    for m in monitors.iter().filter(|m| !m.blocked.is_empty()) {
+        let (detail, advice) = match &m.owner {
+            Owner::Thread(_) => continue,
+            Owner::Missing(who) => (
+                format!("The dump gives the owner as {who}, which matches no single thread in its list."),
+                "Search the dump file for that owner. If it is not there, take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
+            Owner::Unowned => (
+                "The dump shows this lock without an owner.".into(),
+                "The lock may have been released just before the dump. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
+            Owner::Unknown => (
+                "The dump does not say who holds this lock.".into(),
+                "The lock may have just been released, or its owner may be missing from the dump, such as a virtual thread. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
+        };
         let title = format!("No visible owner for {}, needed by {}", short(&m.lock.class), count(m.blocked.len(), "thread"));
-        add(Level::Warning, None, title, "The dump does not say who holds this lock.".into(), m.blocked.clone());
+        add(Level::Warning, None, title, detail, advice, m.blocked.clone());
     }
     if let Some(heap) = dump.heap.as_ref().filter(|h| h.total > 0 && h.used * 10 >= h.total * 9) {
         let title = format!("Java heap is {}% full", h_percent(heap));
-        add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), vec![]);
+        let advice = "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.";
+        add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), advice, vec![]);
     }
 
     if !dump.shows_synchronizers {
@@ -330,16 +366,46 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             .collect();
         if !threads.is_empty() {
             let title = format!("Unknown lock owner for {} waiting on java.util.concurrent", count(threads.len(), "thread"));
-            add(Level::Note, None, title, "Take the dump with jstack -l to see the owners.".into(), threads);
+            let advice = "Take the next dump with jcmd <pid> Thread.print -l. It names the thread that holds a ReentrantLock or a write lock. Semaphores, latches, and read locks have no single owner to show.";
+            add(Level::Note, None, title, "This dump does not list the owners of java.util.concurrent locks.".into(), advice, threads);
         }
     }
     let old = ["J2RE 5", "J2RE 1.5", "J2RE 6", "JRE 1.6"].iter().any(|v| dump.jvm.contains(v));
     if dump.format == Format::Javacore && old {
         let detail = "Old IBM JVMs pause threads before writing the javacore and print CW for threads that were running.";
-        add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), vec![]);
+        let advice = "Judge these threads by their stack, not by their state. Take several javacores a few seconds apart to see which threads move.";
+        add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), advice, vec![]);
     }
     found.sort_by_key(|f| f.level);
     found
+}
+
+fn memory_advice(cause: &str) -> &'static str {
+    let cause = cause.to_lowercase();
+    if cause.contains("java heap space") {
+        "Find what fills the heap before you raise -Xmx. By default these JVMs also write a heap dump next to the javacore (heapdump.*.phd). Eclipse Memory Analyzer opens it with the DTFJ plugin and shows which objects retain the most memory."
+    } else if cause.contains("create a thread") {
+        "The JVM could not start a new thread. Raising -Xmx does not help and can leave less memory for threads. Check how many threads this dump lists and whether one pool keeps growing, then check the process, user, and container limits on threads and memory."
+    } else if cause.contains("native memory") {
+        "This is memory outside the Java heap. Raising -Xmx does not help and can make it worse. Compare the native memory figures with an earlier javacore to see which category grows, and check the memory limit of the process or container."
+    } else {
+        "Read the full OutOfMemoryError message in the application log: it says which memory ran out. Do not raise -Xmx before you know that it was the Java heap."
+    }
+}
+
+/// What to do about a thread that others wait for.
+fn holder_advice(t: &Thread) -> &'static str {
+    const UNCLEAR: &str = "The dump does not show why it keeps the lock. Take two more dumps a few seconds apart to see whether the same threads are still blocked.";
+    if t.frames().next().is_none() {
+        return UNCLEAR;
+    }
+    match t.state {
+        State::Runnable => "Take two more dumps a few seconds apart. If its stack does not change, it may be in a loop or a slow native call such as I/O. If it does change, shorten the work it does while it holds the lock.",
+        State::Sleeping => "It sleeps while it holds the lock. Move the sleep outside the locked code, or wait with Object.wait() or a Condition, which release their lock during the wait.",
+        State::Waiting | State::Parked => "The dump shows it waiting for something else while it holds the lock. Find in its stack what it waits for. Move that wait outside the locked code or give it a timeout.",
+        State::Blocked => "It needs another lock, and the dump does not show who holds that one. Find that owner first: this thread is only the visible end of the queue.",
+        State::Suspended | State::Terminated | State::Unknown => UNCLEAR,
+    }
 }
 
 pub(crate) fn h_percent(usage: &Usage) -> u64 {

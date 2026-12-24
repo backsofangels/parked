@@ -163,6 +163,7 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     }
     for f in &analysis.findings {
         *out += &format!("<h4>{}</h4><p>{}</p>", Text(&f.title), Text(&f.detail));
+        *out += &format!("<p><b>What to do:</b> {}</p>", Text(f.advice));
         if let Some(holder) = f.holder {
             let blocked: Vec<usize> = f.threads.iter().copied().filter(|t| *t != holder).collect();
             *out += &format!("<p>Holds the lock: {}. Blocked: {}</p>", link(holder), links(&blocked));
