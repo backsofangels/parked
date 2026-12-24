@@ -37,7 +37,7 @@ fn tag(severity: Severity) -> String {
     format!("<span class=\"tag {class}\">{label}</span>")
 }
 
-fn bytes(n: u64) -> String {
+pub(crate) fn bytes(n: u64) -> String {
     match n {
         0..1024 => format!("{n} B"),
         1024..1_048_576 => format!("{:.1} KB", n as f64 / 1024.0),
@@ -261,10 +261,15 @@ fn groups(out: &mut String, heading: &str, groups: &[Group], name: impl Fn(&Grou
 
 fn memory(out: &mut String, dump: &Dump, analysis: &Analysis) {
     let usage: Vec<&Usage> = dump.heap.iter().chain(&dump.segments).collect();
-    if usage.is_empty() && dump.native_memory.is_empty() && analysis.gc.is_none() {
+    let sizes = [("Maximum heap (-Xmx)", dump.max_heap), ("Initial heap (-Xms)", dump.initial_heap)];
+    if usage.is_empty() && dump.native_memory.is_empty() && analysis.gc.is_none() && sizes.iter().all(|s| s.1.is_none()) {
         return;
     }
     *out += "<h3>Memory</h3>";
+    let settings: String = sizes.iter().filter_map(|(name, size)| size.map(|n| format!("<dt>{name}</dt><dd>{}</dd>", bytes(n)))).collect();
+    if !settings.is_empty() {
+        *out += &format!("<dl>{settings}</dl>");
+    }
     if let Some(gc) = &analysis.gc {
         *out += &format!("<dl>{}</dl>", gc_facts(gc));
     }

@@ -74,7 +74,7 @@ application logs with dumps in the middle of other lines. A file can hold more t
 | Threads | Every thread with its stack, its locks, and the original text of the dump. |
 | Monitors | Who holds each lock, and the tree of threads waiting behind it. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |
-| Memory | Heap, native memory, and recent garbage collections. |
+| Memory | Maximum and initial heap when set (`-Xmx`, `-Xms`), heap use, native memory, and recent garbage collections. After an `OutOfMemoryError`, the finding also gives the last failed allocation when an OpenJ9 javacore records one. |
 | JVM | Version, command line, and arguments. |
 
 The strip at the top counts threads by severity. Click a band to tear it off and see only

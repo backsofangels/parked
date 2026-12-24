@@ -222,3 +222,66 @@ fn one_dump_has_no_hang_suspects() {
         assert!(!c.monitors.is_empty(), "{file}");
     }
 }
+
+/// A javacore with these lines around one thread.
+fn javacore(before: &str, after: &str) -> (Dump, Analysis) {
+    let text = format!("0SECTION       TITLE subcomponent dump routine\n{before}3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n{after}");
+    let dump = parse("x", &text).remove(0);
+    let analysis = analyze(&dump);
+    (dump, analysis)
+}
+
+#[test]
+fn reads_heap_sizes_from_arguments_or_the_command_line() {
+    let sizes = |lines: &str| {
+        let d = javacore(lines, "").0;
+        (d.max_heap, d.initial_heap)
+    };
+    let arguments = |list: &[&str]| sizes(&list.iter().map(|a| format!("2CIUSERARG               {a}\n")).collect::<String>());
+    assert_eq!(arguments(&["-Xmx1g", "-Xms512K", "-XX:MaxHeapSize=2G", "-XX:InitialHeapSize=4096", "-Xmxcl25", "-Xmso256k"]), (Some(2 << 30), Some(4096)));
+    assert_eq!(arguments(&["-XX:MaxHeapSize=1t", "-Xmx3m"]), (Some(3 << 20), None));
+    assert_eq!(arguments(&["-Xmx99999999999999999999", "-Xms18446744073709551615g", "-Xmx0", "-Xmx", "-Xms\u{e9}", "-XX:MaxRAMPercentage=75"]), (None, None));
+    let command = |line: &str| sizes(&format!("1CICMDLINE     {line}\n"));
+    assert_eq!(command("C:\\Program Files\\Java\\bin\\java.exe -Xms1m -cp a.jar -Xmx2m Main -Xmx9g"), (Some(2 << 20), Some(1 << 20)));
+    assert_eq!(command("/usr/bin/java -jar a.jar -Xmx9g"), (None, None));
+    assert_eq!(command("java Main -Xmx9g"), (None, None));
+    let (dump, analysis) = javacore("2CIUSERARG               -Xmx1g\n", "");
+    let html = dump_core::report::report(&[(&dump, &analysis)]);
+    assert!(html.contains("<dt>Maximum heap (-Xmx)</dt><dd>1.00 GB</dd>") && !html.contains("Initial heap"));
+}
+
+#[test]
+fn the_heap_is_judged_against_the_maximum_when_known() {
+    let finding = |max: &str, used: u64| {
+        let heap = format!("2CIUSERARG               {max}\n1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: {used} (0x0)\n");
+        javacore(&heap, "").1.findings.into_iter().find(|f| f.title.starts_with("Java heap is"))
+    };
+    assert!(finding("-Xmx1000", 95).is_none());
+    let full = finding("-Xmx100", 90).unwrap();
+    assert_eq!(full.title, "Java heap is 90% full");
+    assert!(full.detail.contains("maximum heap") && full.advice.contains("cannot grow"));
+    assert!(finding("-Xmx100", u64::MAX).is_some());
+    assert!(finding("-Xfuture", u64::MAX).is_some());
+}
+
+#[test]
+fn an_out_of_memory_error_shows_the_last_failed_allocation() {
+    const OOM: &str = "1TISIGINFO     Dump Event \"systhrow\" (00040000) Detail \"java/lang/OutOfMemoryError\" \"Java heap space\" received\n";
+    const CLASSES: &str = "3CLTEXTCLASS           [Ljava/lang/String;(0x00000000001EFE00 shared)\n";
+    let history = |tag: &str, call: &str, bytes: u64, class: &str| {
+        format!("{tag}     22:11:11:974562015 GMT j9mm.101 -   {call}() returning NULL! {bytes} bytes requested for object of class {class} from memory space 'Generational' id=00000281E2B622C0\n")
+    };
+    let detail = |before: &str| {
+        let (dump, a) = javacore(&format!("{OOM}{before}"), CLASSES);
+        (a.findings[0].detail.clone(), dump.gc_events.len())
+    };
+    let plain = detail("").0;
+    assert!(plain.contains("\"Java heap space\""), "{plain}");
+
+    let newest_first = history("3STHSTTYPE", "J9AllocateIndexableObject", 2_097_152, "00000000001EFE00") + &history("3STHSTTYPE", "J9AllocateObject", 16, "1");
+    assert_eq!(detail(&newest_first), (format!("{plain}. Last failed allocation in the trace history: 2.0 MB for class [Ljava.lang.String; from memory space 'Generational'."), 2));
+    // Only in the history of the thread, with a class the dump does not list.
+    let thread = history("3XEHSTTYPE", "J9AllocateObject", 16, "0X0000000000000BAD");
+    assert_eq!(detail(&thread), (format!("{plain}. Last failed allocation in the trace history: 16 B from memory space 'Generational'."), 0));
+    assert_eq!(detail("3STHSTTYPE     1:2:3:4 GMT j9mm.101 -   J9AllocateObject() returning NULL! x bytes\n").0, plain);
+}
