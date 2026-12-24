@@ -254,7 +254,9 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
     // `com.ibm.` counts as product code here: it also holds database and messaging clients.
     let under_select = |f: &&&str| !(is_jdk(f) && !f.starts_with("com.ibm.") || f.starts_with("io.netty.channel.epoll.Native.") || f.starts_with("io.netty.channel.nio.SelectedSelectionKeySetSelector."));
     let listens = selector && frames.iter().find(under_select).is_none_or(|f| loops.iter().any(|l| f.starts_with(l)));
-    if listens || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
+    // The event loop of WebSphere's native asynchronous I/O.
+    let aio = top.starts_with("com.ibm.io.async.AsyncLibrary.") && frames.iter().any(|f| f.ends_with(".runEventProcessingLoop"));
+    if listens || aio || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
         return Some("LISTEN");
     }
 
@@ -651,6 +653,14 @@ mod tests {
             assert_eq!(labelled(frames, Severity::Waiting), Some("IDLE"), "{frames:?}");
         }
         assert_eq!(labelled(&["java.lang.Object.wait", "com.ibm.ws.threading.internal.BoundedBuffer.put", "app.Main.run"], Severity::Waiting), None);
+    }
+
+    #[test]
+    fn labels_the_websphere_event_loop() {
+        let top = "com.ibm.io.async.AsyncLibrary.aio_getioev2";
+        let frames = [top, "com.ibm.io.async.ResultHandler.runEventProcessingLoop", "com.ibm.io.async.ResultHandler$2.run"];
+        assert_eq!(labelled(&frames, Severity::Runnable), Some("LISTEN"));
+        assert_eq!(labelled(&[top, "app.Main.run"], Severity::Runnable), None);
     }
 
     #[test]

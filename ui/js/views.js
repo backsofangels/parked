@@ -294,6 +294,10 @@ function monitors(d) {
 
 const hasPools = (d) => !!d && d.analysis.pools.length + d.analysis.requests.length > 0;
 
+// As in Monitors, a dump with very many rows would freeze the page.
+const MAX_GROUPS = 300;
+const unlisted = (list, noun) => list.length > MAX_GROUPS && h("p.empty", null, `${(list.length - MAX_GROUPS).toLocaleString("en")} more ${noun}s not shown.`);
+
 function pools(d) {
   const { pools, requests } = d.analysis;
   const filter = (key, label, text, threads) =>
@@ -305,12 +309,13 @@ function pools(d) {
     null,
     pools.length > 0 && [
       heading("Thread pools"),
-      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size."),
-      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy"]), h("tbody", null, pools.map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy))))),
+      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, or waiting for connections (LISTEN, KEEP-ALIVE)."),
+      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy), number(p.other))))),
+      unlisted(pools, "pool"),
     ],
     requests.length > 0 && [
       heading("Requests in progress"),
-      h("p", null, "Threads running the same servlet, with the top frame outside the Java runtime and the server that most of them share."),
+      h("p", null, "Grouped by the class that handles the request, so servlets that share a base class appear together. The frame is the top one outside the Java runtime and the server that most threads of a group share."),
       h(
         "table.plain",
         null,
@@ -318,17 +323,18 @@ function pools(d) {
         h(
           "tbody",
           null,
-          requests.map((r, i) =>
+          requests.slice(0, MAX_GROUPS).map((r, i) =>
             h(
               "tr",
               null,
-              h("td", null, filter(`request-${i}`, `Request: ${shortClass(r.label)}`, r.label, r.threads)),
+              h("td", null, filter(`request-${i}`, `Request: ${(r.is_method ? shortMethod : shortClass)(r.label)}`, r.label, r.threads)),
               h("td.value", null, r.app ? [r.app, r.app_threads < r.threads.length && ` (${r.app_threads} of ${r.threads.length})`] : "None"),
               number(r.threads.length),
             ),
           ),
         ),
       ),
+      unlisted(requests, "group"),
     ],
   );
 }

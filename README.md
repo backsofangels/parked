@@ -73,7 +73,7 @@ application logs with dumps in the middle of other lines. A file can hold more t
 | Diagnosis | Deadlocks, threads that hold others back, what to do about them, and the most common methods. |
 | Threads | Every thread with its stack, its locks, and the original text of the dump. Threads that only wait for work are labelled IDLE, LISTEN, or KEEP-ALIVE. |
 | Monitors | Who holds each lock, and the tree of threads waiting behind it. Each thread in the tree shows how many wait for it, directly and in total. |
-| Pools | Thread pools with their idle, blocked and busy threads, and the requests in progress grouped by servlet. Shown only when the dump has either. |
+| Pools | Thread pools with their idle, blocked, busy and other threads, and the requests in progress grouped by the class that handles them. Shown only when the dump has either. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |
 | Dumps | One row per dump: runnable and total threads, heap, collections and lock contention. |
 | States | How many threads are in each state, with shares and the words the dump uses. |

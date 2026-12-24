@@ -347,6 +347,12 @@ fn reports_a_request_pool_without_an_idle_thread() {
     assert!(full("WebContainer", 4, IDLE).is_empty(), "one is idle");
     assert!(full("WebContainer", 4, &[]).is_empty(), "one has no stack");
     assert!(full("Other", 4, BUSY).is_empty(), "not a request pool");
+    let listener: &[&str] = &["com/ibm/io/async/AsyncLibrary.aio_getioev2", "com/ibm/io/async/ResultHandler.runEventProcessingLoop"];
+    assert!(full("WebContainer", 4, listener).is_empty(), "one listens");
+    let blocked: &[(&str, &str, &[&str])] = &[("WebContainer : 0", "R", BUSY), ("WebContainer : 1", "R", BUSY), ("WebContainer : 2", "R", BUSY), ("WebContainer : 3", "B", BUSY)];
+    assert_eq!(server(blocked).1.findings[0].detail, "No idle thread: 3 of 4 busy and 1 blocked; the dump does not show the pool's maximum.");
+    let (_, a) = server(&[("p : 0", "R", listener), ("p : 1", "R", &[]), ("p : 2", "R", BUSY)]);
+    assert_eq!((a.pools[0].other, a.pools[0].busy), (2, 1));
 }
 
 #[test]
@@ -362,6 +368,11 @@ fn reports_only_real_waits_for_a_pooled_connection() {
     assert_eq!(a.findings[0].detail, "Requested by a: com.ibm.sample.Dao.load.");
     let newer: &[&str] = &["java/lang/Object.wait0", "java/lang/Object.wait", pool, "app/Dao.load"];
     assert_eq!(server(&[("f", "CW", newer)]).1.findings.len(), 1);
+    let helper: &[&str] = &["java/lang/Object.wait", "com/ibm/ejs/j2c/FreePool.queueRequest", pool, "app/Dao.load"];
+    let (_, a) = server(&[("g", "CW", helper)]);
+    assert_eq!(a.findings[0].detail, "Requested by g: app.Dao.load.");
+    let other: &[&str] = &["java/lang/Object.wait", "com/ibm/ejs/j2c/FreePool.queueRequest", "app/Dao.load"];
+    assert!(server(&[("h", "CW", other)]).1.findings.is_empty());
     let many = [("w", "CW", waiting); 10];
     assert!(server(&many).1.findings[0].detail.ends_with("; and 2 more."));
 }

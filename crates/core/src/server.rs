@@ -11,7 +11,9 @@ pub struct Pool {
     pub total: usize,
     pub idle: usize,
     pub blocked: usize,
-    /// Neither idle nor blocked.
+    /// No Java stack, or labelled LISTEN or KEEP-ALIVE: neither idle nor working.
+    pub other: usize,
+    /// The rest.
     pub busy: usize,
     pub threads: Vec<usize>,
 }
@@ -21,6 +23,8 @@ pub struct Pool {
 pub struct Request {
     /// The servlet class, or the method `ServletWrapper.service` called.
     pub label: String,
+    /// `label` is a method, not a class.
+    pub is_method: bool,
     /// The most common top frame outside the container, and how many of `threads` have it.
     pub app: Option<String>,
     pub app_threads: usize,
@@ -51,10 +55,12 @@ pub(crate) fn pools(dump: &Dump, severity: &[Severity]) -> Vec<Pool> {
         .into_iter()
         .filter(|(_, threads)| threads.len() > 1)
         .map(|(name, threads)| {
-            let idle = threads.iter().filter(|i| label(&dump.threads[**i], severity[**i]) == Some("IDLE")).count();
+            let labels: Vec<_> = threads.iter().map(|i| label(&dump.threads[*i], severity[*i])).collect();
+            let idle = labels.iter().filter(|l| **l == Some("IDLE")).count();
+            let other = threads.iter().zip(&labels).filter(|(i, l)| severity[**i] == Severity::Internal || matches!(l, Some("LISTEN" | "KEEP-ALIVE"))).count();
             let blocked = threads.iter().filter(|i| matches!(severity[**i], Severity::Blocked | Severity::Deadlocked)).count();
             let total = threads.len();
-            Pool { name: name.into(), total, idle, blocked, busy: total - idle - blocked, threads }
+            Pool { name: name.into(), total, idle, blocked, other, busy: total - idle - blocked - other, threads }
         })
         .collect();
     pools.sort_by_key(|p| std::cmp::Reverse(p.total));
@@ -68,11 +74,12 @@ fn is_java(method: &str) -> bool {
 
 /// A frame of Java or of the application server, so not the application's.
 fn is_container(method: &str) -> bool {
-    is_java(method) || ["com.ibm.ws.", "com.ibm.wsspi.", "com.ibm.ejs.", "com.ibm.io.", "com.ibm.rmi.", "com.ibm.CORBA.", "jakarta.", "org.apache.jasper."].iter().any(|p| method.starts_with(p))
+    is_java(method) || ["com.ibm.ws.", "com.ibm.jsse2.", "com.ibm.crypto.", "org.apache.tomcat.", "org.apache.catalina.", "org.apache.coyote.", "com.ibm.wsspi.", "com.ibm.ejs.", "com.ibm.io.", "com.ibm.rmi.", "com.ibm.CORBA.", "jakarta.", "org.apache.jasper."].iter().any(|p| method.starts_with(p))
 }
 
 /// The servlet, or the method the servlet wrapper called, of the outermost request on this stack.
-fn servlet(frames: &[&str]) -> Option<String> {
+/// True marks a method.
+fn servlet(frames: &[&str]) -> Option<(String, bool)> {
     let http = |m: &str| matches!(m, "javax.servlet.http.HttpServlet.service" | "jakarta.servlet.http.HttpServlet.service");
     let class = |m: &str| m.rsplit_once('.').map_or(m, |p| p.0).to_string();
     // Top frame first, so the outermost is the last one and what it calls comes before it.
@@ -81,16 +88,17 @@ fn servlet(frames: &[&str]) -> Option<String> {
             let class = class(f);
             !class.ends_with(".servlet.http.HttpServlet") && !class.ends_with(".HttpJspBase")
         });
-        return Some(class(above.unwrap_or(&frames[at])));
+        return Some((class(above.unwrap_or(&frames[at])), false));
     }
     let wrapper = "com.ibm.ws.webcontainer.servlet.ServletWrapper.";
     let at = frames.iter().rposition(|f| f.strip_prefix(wrapper) == Some("service"))?;
-    Some(frames[..at].iter().rev().find(|f| !f.starts_with(wrapper)).unwrap_or(&frames[at]).to_string())
+    Some((frames[..at].iter().rev().find(|f| !f.starts_with(wrapper)).unwrap_or(&frames[at]).to_string(), true))
 }
 
 pub(crate) fn requests(dump: &Dump) -> Vec<Request> {
     // Per servlet: its threads, and how many have each top application frame.
-    let mut found: BTreeMap<String, (Vec<usize>, BTreeMap<&str, usize>)> = BTreeMap::new();
+    type Threads<'a> = (Vec<usize>, BTreeMap<&'a str, usize>);
+    let mut found: BTreeMap<(String, bool), Threads> = BTreeMap::new();
     for (i, t) in dump.threads.iter().enumerate() {
         let frames: Vec<&str> = t.frames().map(method).collect();
         let Some(key) = servlet(&frames) else { continue };
@@ -102,10 +110,10 @@ pub(crate) fn requests(dump: &Dump) -> Vec<Request> {
     }
     let mut requests: Vec<Request> = found
         .into_iter()
-        .map(|(label, (threads, tops))| {
+        .map(|((label, is_method), (threads, tops))| {
             // Ties go to the first name, so the answer does not change between runs.
             let top = tops.into_iter().min_by_key(|(name, n)| (std::cmp::Reverse(*n), *name));
-            Request { label, app: top.map(|t| t.0.to_string()), app_threads: top.map_or(0, |t| t.1), threads }
+            Request { label, is_method, app: top.map(|t| t.0.to_string()), app_threads: top.map_or(0, |t| t.1), threads }
         })
         .collect();
     requests.sort_by_key(|r| std::cmp::Reverse(r.threads.len()));
@@ -115,8 +123,13 @@ pub(crate) fn requests(dump: &Dump) -> Vec<Request> {
 /// The frame that asked for a connection, if this thread is waiting in the pool for one.
 /// With other code above the pool, such as a driver, it may be creating a connection instead.
 fn connection_wait(t: &Thread) -> Option<Option<&str>> {
-    let mut frames = t.frames().map(method).skip_while(|f| is_java(f));
-    if frames.next()? != "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection" {
+    let mut frames = t.frames().map(method).skip_while(|f| is_java(f)).peekable();
+    // The pool's own helpers, such as `queueRequest`, may sit above the method that asked for them.
+    let mut asked = false;
+    while let Some(f) = frames.next_if(|f| f.starts_with("com.ibm.ejs.j2c.FreePool.")) {
+        asked |= f == "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection";
+    }
+    if !asked {
         return None;
     }
     // Also `waitImpl` of OpenJ9 and `wait0` of newer HotSpot.
@@ -150,14 +163,13 @@ pub(crate) fn findings(dump: &Dump, severity: &[Severity], pools: &[Pool]) -> Ve
         });
     }
     for p in pools {
-        // A thread without a Java stack cannot show whether it is idle.
-        let unknown = p.threads.iter().any(|i| severity[*i] == Severity::Internal);
-        if p.total >= 4 && p.idle == 0 && !unknown && REQUEST_POOLS.contains(&p.name.as_str()) {
-            let blocked = if p.blocked > 0 { format!(" {} of them {} blocked.", p.blocked, if p.blocked == 1 { "is" } else { "are" }) } else { String::new() };
+        // A thread without a Java stack, or one that listens, means the pool may not be full of work.
+        if p.total >= 4 && p.idle == 0 && p.other == 0 && REQUEST_POOLS.contains(&p.name.as_str()) {
+            let blocked = if p.blocked > 0 { format!(" and {} blocked", p.blocked) } else { String::new() };
             found.push(Finding {
                 level: Level::Warning,
                 title: format!("No idle thread in pool {}", p.name),
-                detail: format!("No idle thread: {} of {} busy; the dump does not show the pool's maximum.{blocked}", p.total, p.total),
+                detail: format!("No idle thread: {} of {} busy{blocked}; the dump does not show the pool's maximum.", p.busy, p.total),
                 advice: "Look at what these threads are doing: if many are in the same method, start there. Take two more dumps a few seconds apart, and compare the number of threads with the pool's configured maximum.",
                 threads: p.threads.clone(),
                 holder: None,

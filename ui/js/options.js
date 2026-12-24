@@ -18,7 +18,7 @@ export function applyColours(colours) {
 /** Only frames confirmed to exist in WebSphere. Top frame first. */
 const WEBSPHERE = [
   { name: "WebSphere: connection pool", description: "In the connection pool, waiting for a connection or creating one", frames: "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection" },
-  { name: "WebSphere: idle worker", description: "Traditional pool thread waiting for work", frames: "com.ibm.ws.util.BoundedBuffer.take\ncom.ibm.ws.util.ThreadPool.getTask" },
+  { name: "WebSphere: idle worker", description: "Traditional pool thread waiting for work", frames: "com.ibm.ws.util.ThreadPool.getTask" },
   { name: "WebSphere: servlet request", description: "Running a servlet", frames: "com.ibm.ws.webcontainer.servlet.ServletWrapper.service" },
 ];
 

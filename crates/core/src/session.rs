@@ -265,8 +265,8 @@ mod tests {
         let mut s = Session::default();
         assert!(s.add("x", &format!("Full thread dump X (1):\n\n{}{}", thread(1), thread(2))));
         let view = serde_json::to_value(s.dumps()).unwrap();
-        assert_eq!(view[0]["analysis"]["pools"], serde_json::json!([{ "name": "WebContainer", "total": 2, "idle": 0, "blocked": 0, "busy": 2, "threads": [0, 1] }]));
-        assert_eq!(view[0]["analysis"]["requests"], serde_json::json!([{ "label": "app.Shop", "app": "app.Dao.load", "app_threads": 2, "threads": [0, 1] }]));
+        assert_eq!(view[0]["analysis"]["pools"], serde_json::json!([{ "name": "WebContainer", "total": 2, "idle": 0, "blocked": 0, "other": 0, "busy": 2, "threads": [0, 1] }]));
+        assert_eq!(view[0]["analysis"]["requests"], serde_json::json!([{ "label": "app.Shop", "is_method": false, "app": "app.Dao.load", "app_threads": 2, "threads": [0, 1] }]));
     }
 
     #[test]
