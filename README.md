@@ -193,3 +193,7 @@ to GitHub builds the programs and publishes them as a release.
 
 The interface uses the Atkinson Hyperlegible fonts, under the SIL Open Font License (see
 `ui/fonts`).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The fonts keep their own license.
