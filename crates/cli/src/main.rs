@@ -5,7 +5,7 @@ fn main() -> ExitCode {
     let mut files: Vec<String> = std::env::args().skip(1).collect();
     // The extension keeps a forgotten output name from overwriting a dump.
     let Some(output) = files.pop_if(|f| f.to_lowercase().ends_with(".html")).filter(|_| !files.is_empty()) else {
-        eprintln!("Usage: dump-report <dump file>... <report.html>");
+        eprintln!("Usage: parked-cli <dump file>... <report.html>");
         return ExitCode::from(2);
     };
     let mut session = Session::default();
