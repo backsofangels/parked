@@ -23,6 +23,9 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 | Linux x86-64 | `Parked-vX.Y.Z.deb` | The package for Debian and Ubuntu. |
 | Linux x86-64 | `Parked-cli-vX.Y.Z-linux` | Writes a report from the command line. |
 
+The macOS files are built apart from the others, so they can be added to a release later, or be
+missing from it.
+
 The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later. The `.deb`
 also needs WebKitGTK 4.1.
 
