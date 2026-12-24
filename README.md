@@ -15,16 +15,13 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 | System | File | Use |
 | --- | --- | --- |
 | Windows | `Parked-vX.Y.Z.exe` | The app. Runs without installing. |
-| Windows | `Parked-vX.Y.Z-setup.exe` | The installer. |
 | Windows | `Parked-cli-vX.Y.Z.exe` | Writes a report from the command line. |
 | macOS | `Parked-vX.Y.Z.dmg` | The app, for Apple Silicon and Intel. |
 | macOS | `Parked-cli-vX.Y.Z-macos` | Writes a report from the command line. |
 | Linux x86-64 | `Parked-vX.Y.Z.AppImage` | The app. Runs without installing. |
-| Linux x86-64 | `Parked-vX.Y.Z.deb` | The package for Debian and Ubuntu. |
 | Linux x86-64 | `Parked-cli-vX.Y.Z-linux` | Writes a report from the command line. |
 
-The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later. The `.deb`
-also needs WebKitGTK 4.1.
+The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later.
 
 ### First run
 
@@ -174,9 +171,9 @@ cargo run --release -p parked -- javacore1.txt javacore2.txt
 cargo test --workspace
 ```
 
-`cargo build --release` puts both programs in `target/release`. For the installer or package,
-run `cargo install tauri-cli`, then `cargo tauri build` in `crates/app`. That makes the
-Windows installer. On the other systems, add `--bundles dmg` or `--bundles appimage,deb`.
+`cargo build --release` puts both programs in `target/release`. For the macOS or Linux
+package, run `cargo install tauri-cli`, then `cargo tauri build` in `crates/app` with
+`--bundles dmg` or `--bundles appimage`.
 
 | Path | Content |
 | --- | --- |
@@ -196,3 +193,7 @@ to GitHub builds the programs and publishes them as a release.
 
 The interface uses the Atkinson Hyperlegible fonts, under the SIL Open Font License (see
 `ui/fonts`).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The fonts keep their own license.
