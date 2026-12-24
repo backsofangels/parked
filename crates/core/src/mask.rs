@@ -139,7 +139,7 @@ fn hide(text: &str, secrets: &[String]) -> String {
 /// A short secret, a word or a number is only replaced where it stands alone, so that
 /// `TOKEN_TTL=300` leaves `-Xmx3000m` and a password "demo" leaves `C:\Users\demo`.
 fn replace(text: &str, secret: &str) -> String {
-    let weak = secret.len() < 8 || secret.chars().all(char::is_alphabetic) || secret.bytes().all(|b| b.is_ascii_digit());
+    let weak = secret.len() < 8 || (secret.len() < 16 && secret.chars().all(char::is_alphabetic)) || secret.bytes().all(|b| b.is_ascii_digit());
     if !weak {
         return text.replace(secret, MASK);
     }
@@ -188,7 +188,11 @@ fn word_end(text: &str) -> usize {
 
 fn words(text: &str, secrets: &mut Vec<String>, depth: usize) -> String {
     // `--password value`. -D and -X options carry their value themselves.
-    let asks = |w: &str| w.starts_with('-') && !w.starts_with("-D") && !w.starts_with("-X") && !w.contains('=') && !w.contains(char::is_whitespace) && sensitive(w);
+    let asks = |w: &str| {
+        // The last piece, as in `-Dexec.args=--password`.
+        let w = w.rsplit('=').next().unwrap_or(w);
+        w.starts_with('-') && !w.starts_with("-D") && !w.starts_with("-X") && !w.contains(char::is_whitespace) && sensitive(w)
+    };
     let mut out = String::new();
     let mut value_next = false;
     let mut rest = text;

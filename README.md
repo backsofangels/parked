@@ -125,7 +125,8 @@ the dumps ticked in Compare. The report includes the user limits and the current
 keeps the default colours and does not show patterns.
 
 Passwords and tokens in the JVM arguments, command line and environment variables are written
-as `****`, matched by name and URL shape. Check the file before you forward it.
+as `****`, matched by name and URL shape. A short password can stay visible where it is glued to a path or other
+text. Check the file before you forward it.
 
 To do the same from a script:
 

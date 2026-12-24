@@ -258,3 +258,16 @@ fn a_name_before_a_quote_or_after_a_second_equals_is_read() {
         assert!(html.contains(kept), "{kept} missing in {html}");
     }
 }
+
+#[test]
+fn an_option_after_equals_takes_the_next_word() {
+    assert_hidden(&masked("mvn -Dexec.args=--password s3cret test", &[], &[]));
+    assert_hidden(&masked("java", &["-Dexec.args=--password s3cret"], &[]));
+    assert_hidden(&masked("java", &[], &["A=-Dexec.args=--password s3cret"]));
+}
+
+#[test]
+fn a_long_word_secret_is_hidden_inside_a_path() {
+    let html = masked("java Main https://host/hook/QWERTYUIOPASDFGHJKLZXCV", &[], &["API_KEY=QWERTYUIOPASDFGHJKLZXCV"]);
+    assert!(!html.contains("QWERTY"), "{html}");
+}
