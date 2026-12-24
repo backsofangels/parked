@@ -119,7 +119,8 @@ fn connection_wait(t: &Thread) -> Option<Option<&str>> {
     if frames.next()? != "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection" {
         return None;
     }
-    t.top_method().filter(|top| *top == "java.lang.Object.wait" || *top == "java.lang.Object.waitImpl")?;
+    // Also `waitImpl` of OpenJ9 and `wait0` of newer HotSpot.
+    t.top_method().filter(|top| top.starts_with("java.lang.Object.wait"))?;
     Some(frames.find(|f| !is_container(f)))
 }
 

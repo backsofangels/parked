@@ -360,6 +360,8 @@ fn reports_only_real_waits_for_a_pooled_connection() {
     assert_eq!(a.findings.len(), 1);
     assert_eq!((a.findings[0].threads.as_slice(), a.findings[0].title.as_str()), ([0].as_slice(), "1 thread waits for a connection from a pool"));
     assert_eq!(a.findings[0].detail, "Requested by a: com.ibm.sample.Dao.load.");
+    let newer: &[&str] = &["java/lang/Object.wait0", "java/lang/Object.wait", pool, "app/Dao.load"];
+    assert_eq!(server(&[("f", "CW", newer)]).1.findings.len(), 1);
     let many = [("w", "CW", waiting); 10];
     assert!(server(&many).1.findings[0].detail.ends_with("; and 2 more."));
 }
