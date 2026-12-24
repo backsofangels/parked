@@ -1,5 +1,6 @@
 //! What a single dump means: severity of each thread, lock contention, findings.
 
+use crate::report::bytes;
 use crate::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -320,7 +321,12 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     }
     if let Some(cause) = &dump.cause {
         if cause.contains("OutOfMemoryError") {
-            add(Level::Critical, None, "The JVM ran out of memory".into(), cause.clone(), memory_advice(cause), vec![]);
+            let mut detail = cause.clone();
+            if let Some(failed) = dump.failed_allocation.as_ref().filter(|_| is_heap_exhaustion(cause)) {
+                let of = failed.class.as_ref().map_or(String::new(), |c| format!(" for class {c}"));
+                detail += &format!(". Last failed allocation in the trace history: {}{of} from memory space '{}'.", bytes(failed.bytes), failed.space);
+            }
+            add(Level::Critical, None, "The JVM ran out of memory".into(), detail, memory_advice(cause), vec![]);
         } else if cause.contains("\"gpf\"") || cause.contains("\"abort\"") {
             let advice = if cause.contains("\"gpf\"") {
                 "Open the GPINFO section of the javacore and find the failing module. If it is a native library or a driver, update it or report the crash to its vendor. If it belongs to the JVM, install the latest update and, if it happens again, send the javacore and the core dump to the JVM vendor."
@@ -365,10 +371,25 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     }
     // After a heap OutOfMemoryError, "not yet a problem" would contradict that finding.
     let heap_ran_out = dump.cause.as_ref().is_some_and(|c| c.contains("OutOfMemoryError") && is_heap_exhaustion(c));
-    if let Some(heap) = dump.heap.as_ref().filter(|h| !heap_ran_out && h.total > 0 && h.used * 10 >= h.total * 9) {
-        let title = format!("Java heap is {}% full", h_percent(heap));
-        let advice = "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.";
-        add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), advice, vec![]);
+    if let Some(heap) = dump.heap.as_ref().filter(|_| !heap_ran_out) {
+        // The committed size stands in when the dump does not give the maximum.
+        let soft = dump.soft_max_heap.filter(|soft| dump.max_heap.is_none_or(|max| *soft < max));
+        let known = soft.map(|n| ("soft maximum heap (-Xsoftmx)", n)).or(dump.max_heap.map(|n| ("maximum heap (-Xmx)", n)));
+        let limit = known.map_or(heap.total, |k| k.1);
+        if limit > 0 && u128::from(heap.used) * 10 >= u128::from(limit) * 9 {
+            let title = format!("Java heap is {}% full", percent(heap.used, limit));
+            let (detail, advice) = match known {
+                Some((option, n)) => (
+                    format!("Measured against the {option} of {}.", bytes(n)),
+                    "The heap cannot grow much further. Part of it may be garbage, so check in the GC log how much stays in use after a full collection. If that stays close to the limit, take a heap dump to see what fills it, and raise the limit only if the application needs that much.",
+                ),
+                None => (
+                    "Measured against the memory committed now, not against -Xmx.".into(),
+                    "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.",
+                ),
+            };
+            add(Level::Warning, None, title, detail, advice, vec![]);
+        }
     }
 
     if !dump.shows_synchronizers {
@@ -425,7 +446,12 @@ fn holder_advice(t: &Thread) -> &'static str {
 }
 
 pub(crate) fn h_percent(usage: &Usage) -> u64 {
-    usage.used * 100 / usage.total
+    percent(usage.used, usage.total)
+}
+
+/// `total` must not be zero. The numbers come from the dump, so the product may not fit in 64 bits.
+fn percent(used: u64, total: u64) -> u64 {
+    u64::try_from(u128::from(used) * 100 / u128::from(total)).unwrap_or(u64::MAX)
 }
 
 fn describe(state: State) -> &'static str {

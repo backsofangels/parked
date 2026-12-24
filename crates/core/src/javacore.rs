@@ -22,6 +22,8 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let mut locks = Locks::default();
     let mut deadlock_open = false;
     let mut classes: Option<u64> = None;
+    // Address of the class of the failed allocation, until the class list names it.
+    let mut wanted: Option<String> = None;
 
     for (n, line) in text.lines().enumerate() {
         let line = line.trim_end();
@@ -32,6 +34,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
                 finish(dump, std::mem::take(&mut locks), classes.take());
             }
             dumps.push(Dump::new(Format::Javacore, path));
+            wanted = None;
             continue;
         }
         let Some(dump) = dumps.last_mut() else { continue };
@@ -96,7 +99,22 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             }
             "1STSEGTOTAL" => set(dump.segments.last_mut(), |s| s.total = amount(rest)),
             "1STSEGINUSE" => set(dump.segments.last_mut(), |s| s.used = amount(rest)),
-            "3STHSTTYPE" => dump.gc_events.extend(gc_event(rest)),
+            "3STHSTTYPE" => {
+                dump.gc_events.extend(gc_event(rest));
+                note_failure(dump, &mut wanted, rest);
+            }
+            // The history of the current thread; not part of the GC history.
+            "3XEHSTTYPE" => note_failure(dump, &mut wanted, rest),
+            // `java/lang/String(0x00000000001EFE00 shared)`
+            "3CLTEXTCLASS" if wanted.is_some() => {
+                if let Some((name, at)) = rest.rsplit_once("(0x")
+                    && wanted == Some(address(at.split([' ', ')']).next().unwrap_or("")))
+                    && let Some(failed) = &mut dump.failed_allocation
+                {
+                    failed.class = Some(name.replace('/', "."));
+                    wanted = None;
+                }
+            }
             _ if tag.ends_with("MEMUSER") => dump.native_memory.extend(memory_node(tag, rest)),
             _ if tag.contains("LK") => lock_line(dump, &mut locks, &mut deadlock_open, tag, rest),
             _ if tag.contains("XM") || tag.contains("XE") => thread_line(dump, tag, rest, n + 1),
@@ -166,6 +184,23 @@ fn gc_event(rest: &str) -> Option<GcEvent> {
         at: ((h * 60 + m) * 60 + s) * 1000 + ns / 1_000_000,
         text: text.split_once(" - ").map_or(text, |t| t.1).trim().to_string(),
     })
+}
+
+/// Both histories are newest first, and the GC history comes first in the file, so the first failure wins.
+/// `... J9AllocateIndexableObject() returning NULL! 16 bytes requested for object of class 1EFE00 from memory space 'Generational' id=1`
+fn note_failure(dump: &mut Dump, wanted: &mut Option<String>, rest: &str) {
+    if dump.failed_allocation.is_some() {
+        return;
+    }
+    let Some((call, text)) = rest.split_once("() returning NULL! ") else { return };
+    if !call.ends_with("J9AllocateObject") && !call.ends_with("J9AllocateIndexableObject") {
+        return;
+    }
+    let Some((bytes, text)) = text.split_once(" bytes requested for object of class ") else { return };
+    let Some((class, space)) = text.split_once(" from memory space '") else { return };
+    let (Ok(bytes), Some((space, _))) = (bytes.parse(), space.rsplit_once('\'')) else { return };
+    *wanted = Some(address(&class.to_ascii_lowercase()));
+    dump.failed_allocation = Some(FailedAllocation { bytes, space: space.to_string(), class: None });
 }
 
 /// `0x0000000000166A00` and `0x166a00` name the same thread.

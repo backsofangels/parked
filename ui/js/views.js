@@ -360,7 +360,8 @@ function memory(d) {
   const root = d.native_memory[0]?.bytes;
   const gc = d.analysis.gc;
   const usage = [d.heap, ...d.segments].filter(Boolean);
-  if (!usage.length && !native.size && !gc) {
+  const sizes = [["Maximum heap (-Xmx)", d.max_heap], ["Initial heap (-Xms)", d.initial_heap]].filter(([, n]) => n != null);
+  if (!usage.length && !native.size && !gc && !sizes.length) {
     return h("div.page", null, h("section.finding", null, h("h2", null, "This dump has no memory data"), h("p", null, "IBM and OpenJ9 javacores include native memory, heap, and recent garbage collections. HotSpot dumps include the heap only when taken with kill -3.")));
   }
   const change = (path, n) => {
@@ -376,6 +377,10 @@ function memory(d) {
   return h(
     "div.page.wide",
     null,
+    sizes.length > 0 && [
+      heading("Heap settings"),
+      h("dl.numbers", null, sizes.map(([k, n]) => h("div", null, h("dt", null, k), h("dd.value", null, bytes(n))))),
+    ],
     usage.length > 0 && [
       heading("Heap and memory segments"),
       h(
