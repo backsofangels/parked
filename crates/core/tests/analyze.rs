@@ -140,7 +140,7 @@ fn advice_fits_the_cause() {
         (core(&format!("1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: 90 (0x5A)\n{}", thread("t", 1))), "heap is 90% full", "not yet a problem"),
         (holder("RUNNABLE", ""), "h holds back", "stack does not change"),
         (holder("TIMED_WAITING (sleeping)", ""), "h holds back", "It sleeps"),
-        (holder("WAITING (parking)", ""), "h holds back", "waiting for something else"),
+        (holder("WAITING (parking)", ""), "h holds back", "in a waiting state"),
         (holder("BLOCKED (on object monitor)", "\t- waiting to lock <0x0b> (a M)\n"), "h holds back", "needs another lock"),
         (core("3LKMONOBJECT       a/L@0x1: Flat locked by \"h\" (J9VMThread:0x0000000000000001), entry count 1\n3LKWAITER                \"w\" (J9VMThread:0x0000000000000002)\n3XMTHREADINFO      \"h\" J9VMThread:0x0000000000000001, state:R, prio=5\n3XMTHREADINFO      \"w\" J9VMThread:0x0000000000000002, state:B, prio=5\n"), "h holds back", "does not show why"),
         (blocked_on("\"ghost\" (J9VMThread:0x0000000000999900, java/lang/Thread:0x3)"), "No visible owner", "Search the dump file for that owner"),
@@ -161,4 +161,13 @@ fn advice_fits_the_cause() {
     assert_eq!(detail("<unowned>"), "The dump shows this lock without an owner.");
     let (_, plain) = load("hotspot21-plain.txt");
     assert!(plain.findings.iter().any(|f| f.detail == "This dump does not list the owners of java.util.concurrent locks."));
+}
+
+#[test]
+fn an_unknown_owner_does_not_depend_on_thread_order() {
+    let waiter = "\"w\" #1 prio=5 tid=0x1 nid=0x1 in Object.wait() [0x2]\n   java.lang.Thread.State: WAITING (on object monitor)\n\tat java.lang.Object.wait(Native Method)\n\t- waiting on <0x0a> (a L)\n\tat a.B.c(B.java:1)\n\t- locked <0x0a> (a L)\n\n";
+    let blocked = "\"b\" #2 prio=5 tid=0x2 nid=0x2 waiting for monitor entry [0x3]\n   java.lang.Thread.State: BLOCKED (on object monitor)\n\tat a.B.d(B.java:2)\n\t- waiting to lock <0x0a> (a L)\n\n";
+    for text in [format!("{waiter}{blocked}"), format!("{blocked}{waiter}")] {
+        assert_eq!(analyze(&parse("x", &text)[0]).monitors[0].owner, Owner::Unknown, "{text}");
+    }
 }

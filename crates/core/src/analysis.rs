@@ -172,8 +172,12 @@ fn monitors(dump: &Dump) -> Vec<Monitor> {
     }
     for (m, i, w) in queued {
         let monitor = &mut found[m];
-        monitor.owner = w.owner.clone();
-        if w.kind == WaitKind::Enter || waits_for(dump, i).is_some() { &mut monitor.blocked } else { &mut monitor.waiting }.push(i);
+        let blocked = w.kind == WaitKind::Enter || waits_for(dump, i).is_some();
+        // What a blocked thread says about the owner wins over a thread in `Object.wait()`.
+        if blocked || monitor.blocked.is_empty() {
+            monitor.owner = w.owner.clone();
+        }
+        if blocked { &mut monitor.blocked } else { &mut monitor.waiting }.push(i);
     }
     for (m, i) in owned {
         found[m].owner = Owner::Thread(i);
@@ -292,7 +296,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             // `lockInterruptibly` waits can be interrupted, so say nothing about that.
             "Usually only a restart ends this. To stop it coming back, make every thread take these locks in the same order, or use tryLock with a timeout."
         } else {
-            "Usually only a restart ends this: a thread waiting for a synchronized lock cannot be interrupted. To stop it coming back, make every thread take these locks in the same order, or use tryLock with a timeout."
+            "Usually only a restart ends this: a thread waiting for a synchronized lock cannot be interrupted. To stop it coming back, make every thread take these locks in the same order, or replace synchronized with ReentrantLock and use tryLock with a timeout."
         };
         add(Level::Critical, None, title, format!("{}.{queue}", steps.join("; ")), advice, cycle.clone());
     }
@@ -340,7 +344,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             Owner::Thread(_) => continue,
             Owner::Missing(who) => (
                 format!("The dump gives the owner as {who}, which matches no single thread in its list."),
-                "Search the dump file for that owner. If it is not there, take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+                "Search the dump file for that owner. If it is an address, search for the part after 0x and ignore case: the file may pad it with zeros. If it appears only as the owner of a lock, take two more dumps a few seconds apart and check whether the same threads are still blocked.",
             ),
             Owner::Unowned => (
                 "The dump shows this lock without an owner.".into(),
@@ -401,9 +405,9 @@ fn holder_advice(t: &Thread) -> &'static str {
     }
     match t.state {
         State::Runnable => "Take two more dumps a few seconds apart. If its stack does not change, it may be in a loop or a slow native call such as I/O. If it does change, shorten the work it does while it holds the lock.",
-        State::Sleeping => "It sleeps while it holds the lock. Move the sleep outside the locked code, or wait with Object.wait() or a Condition, which release their lock during the wait.",
-        State::Waiting | State::Parked => "The dump shows it waiting for something else while it holds the lock. Find in its stack what it waits for. Move that wait outside the locked code or give it a timeout.",
-        State::Blocked => "It needs another lock, and the dump does not show who holds that one. Find that owner first: this thread is only the visible end of the queue.",
+        State::Sleeping => "It sleeps while other threads wait for it. Move the sleep out of the locked code or the static initializer.",
+        State::Waiting | State::Parked => "The dump shows it in a waiting state while it holds the lock. If its stack shows what it waits for, move that wait outside the locked code or give it a timeout. If the stack shows no wait, take two more dumps a few seconds apart to see whether it moves.",
+        State::Blocked => "It needs another lock, and the dump does not link that lock to one of its threads. Find out who holds it first: this thread is only the visible end of the queue.",
         State::Suspended | State::Terminated | State::Unknown => UNCLEAR,
     }
 }
