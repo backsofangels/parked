@@ -235,7 +235,7 @@ Known exceptions: thread names in table rows are plain ink, because the whole ro
 
 The window is fixed and does not scroll as a whole. A 248px rail on the left lists the open dumps in time order. The main column has 52px tabs, then the severity strip, then the work area. The work area is a flexible list beside a 470px inspector. Each panel scrolls by itself.
 
-The inspector is 380px wide on the Compare view. Memory and JVM have no inspector, and their content stops growing at about 1120px. The severity strip appears only on Diagnosis and Threads.
+The inspector is 380px wide on the Compare view. States, Dumps, Memory, and JVM have no inspector, and their content stops growing at about 1120px. The severity strip appears only on Diagnosis and Threads.
 
 - **Up to 1240px:** the rail becomes 208px and the inspector 380px.
 - **Up to 1020px:** the inspector moves below the list, takes at most 45% of the height, and gets a 2px blue line on top.
@@ -305,6 +305,14 @@ Tabs are text buttons in slate. The current tab is Ambulance Blue with a 3px lin
 
 ### Tables
 Headers are slate on Pale Tint and stay in view. Rows are 32px with a light line below. Hover uses Pale Tint and selection uses Selected Blue. Arrow keys, Page Up, Page Down, Home, and End move the selection. Long names are cut in the middle, because names in a thread pool differ at the end, and the full name is in the tooltip.
+
+### Figures
+Three views show numbers with simple bars drawn in CSS. Every bar has its value in text beside it, and every figure is a real table.
+- **Dumps:** one row per open dump in time order, so that the same number lines up between dumps. The rail stays a list; it is too narrow to compare. A row opens that dump. Heap use has a memory bar when the maximum is known.
+- **States:** one row per JVM state. The bar is as long as the state's share and split by severity, with 2px gaps, the severity colours (including the user's), and the names and counts written below it. The raw state from the dump is beside it.
+- **CPU:** the 15 threads with the most CPU time as Pen Blue bars on one scale, then the sum of the others and the total as text. A bar of the sum would flatten the scale. The text says that the time is cumulative and is not usage.
+
+Rows that act have the same hover and selection as table rows, and hold one real button for the keyboard.
 
 ### Triage Strip (signature)
 - **Bands:** five 80px bands in severity order, from Deadlocked to No Java stack. Each shows a large count and the severity name. A band grows with its share of threads, but never gets narrower than its label needs (122px, or 108px in a narrow window). An empty severity stays in place as a white, disabled band.

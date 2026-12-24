@@ -1,8 +1,9 @@
 import { clock, compared, counts, dump, pick, search, show, state, tag, threadButton, update, visible } from "./app.js";
 import { SEVERITIES, bytes, cut, duration, fill, frame, h, icon, plural, shortClass, shortMethod } from "./dom.js";
 import { table } from "./table.js";
+import { cpu, dumpList, states } from "./figures.js";
 
-const heading = (text, ...rest) => h("div.heading", null, h("h2", null, text), rest);
+export const heading = (text, ...rest) => h("div.heading", null, h("h2", null, text), rest);
 const rank = Object.fromEntries(SEVERITIES.map(([s], i) => [s, i]));
 const isPicked = (t) => state.picked?.dump === state.current && state.picked.index === t.index;
 
@@ -258,7 +259,7 @@ function monitors(d) {
 
 // Compare
 
-const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
+export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
 
 function compareView() {
   const dumps = compared();
@@ -337,8 +338,8 @@ function compareMonitors(c, dumps) {
 
 // Memory
 
-const meter = (used, total) => h("span.meter", { "aria-hidden": "true" }, h("i", { vars: { width: `${total ? (used / total) * 100 : 0}%` } }));
-const percent = (used, total) => (total ? `${Math.round((used / total) * 100)}%` : "");
+export const meter = (used, total) => h("span.meter", { "aria-hidden": "true" }, total > 0 && used > 0 && h("i", { vars: { width: `${(used / total) * 100}%` } })); // zero draws nothing
+export const percent = (used, total) => (total ? `${Math.round((used / total) * 100)}%` : "");
 
 /** Native memory by path, so that the same category lines up between dumps. */
 function nativePaths(d) {
@@ -450,7 +451,10 @@ function jvm(d) {
 export const VIEWS = {
   diagnosis: { label: "Diagnosis", render: diagnosis, strip: true, inspector: true },
   threads: { label: "Threads", render: threads, strip: true, inspector: true },
+  states: { label: "States", render: states },
+  cpu: { label: "CPU", render: cpu, inspector: true },
   monitors: { label: "Monitors", render: monitors, inspector: true },
+  dumps: { label: "Dumps", render: dumpList },
   compare: { label: "Compare", render: compareView, inspector: true },
   memory: { label: "Memory", render: memory },
   jvm: { label: "JVM", render: jvm },

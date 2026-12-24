@@ -57,6 +57,8 @@ export function pick(dumpId, index) {
     if (state.view !== "compare") renderView();
   }
   document.querySelectorAll("#view .table").forEach((t) => t.redraw());
+  // Rows outside the virtual table mark the picked thread themselves.
+  document.querySelectorAll("#view tr[data-thread]").forEach((row) => (Number(row.dataset.thread) === index ? row.setAttribute("aria-current", "true") : row.removeAttribute("aria-current")));
   renderInspector();
 }
 
@@ -133,7 +135,7 @@ function firstPick() {
   return index < 0 ? null : { dump: d.id, index };
 }
 
-function choose(id) {
+export function choose(id) {
   if (id === state.current) return;
   const before = state.picked && dump(state.picked.dump)?.threads[state.picked.index];
   state.current = id;
@@ -156,7 +158,7 @@ export const counts = (d) => {
 const miniStrip = (n) => h("span.mini", { "aria-hidden": "true" }, SEVERITIES.map(([s]) => n[s] > 0 && h(`i.${s}`, { vars: { "flex-grow": n[s] } })));
 
 export const clock = (d) => d.time?.slice(11) ?? "No time";
-const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
+export const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
 
 function renderRail() {
   fill(
