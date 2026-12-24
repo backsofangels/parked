@@ -65,7 +65,7 @@ export function dumpList() {
 
 // States
 
-/** The JVM states of the backend, in the order shown. */
+/** The states of the backend, in the order shown. */
 const STATES = [
   ["runnable", "Runnable"],
   ["blocked", "Blocked"],
@@ -104,11 +104,11 @@ export function states(d) {
     "div.page.wide",
     null,
     heading("Thread states"),
-    h("p", null, "State is what the JVM reports. Severity is what Parked concludes from the state, the stack, and the locks, so the two can differ. A thread that needs a lock another thread holds is Blocked, even if the JVM calls it parked or waiting. A thread with no Java stack counts as No Java stack, whatever its state. Threads in a deadlock are Deadlocked."),
+    h("p", null, "State is Parked's grouping of what the dump says; the last column shows the dump's own words. A javacore writes CW for a sleeping thread too, so Parked counts it as Sleeping when its top Java frame is in Thread.sleep. Severity is what Parked concludes from the state, the stack, and the locks, so the two can differ. A thread that needs a lock another thread holds is Blocked, even if its state is Parked or Waiting. A thread with no Java stack counts as No Java stack, whatever its state. Threads in a deadlock are Deadlocked."),
     h(
       "table.plain.figures.states",
       null,
-      head(th("JVM state"), th("Threads", true), th(`Share of ${d.threads.length.toLocaleString("en")}`, true), th("By severity"), th("Written in the dump as")),
+      head(th("State"), th("Threads", true), th(`Share of ${d.threads.length.toLocaleString("en")}`, true), th("By severity"), th("Written in the dump as")),
       h("tbody", null, rows),
     ),
   );

@@ -309,7 +309,7 @@ Headers are slate on Pale Tint and stay in view. Rows are 32px with a light line
 ### Figures
 Three views show numbers with simple bars drawn in CSS. Every bar has its value in text beside it, and every figure is a real table.
 - **Dumps:** one row per open dump in time order, so that the same number lines up between dumps. The rail stays a list; it is too narrow to compare. A row opens that dump. Heap use has a memory bar when the maximum is known.
-- **States:** one row per JVM state. The bar is as long as the state's share and split by severity, with 2px gaps, the severity colours (including the user's), and the names and counts written below it. The raw state from the dump is beside it.
+- **States:** one row per state, as Parked groups what the dump says. The bar is as long as the state's share and split by severity, with 2px gaps, the severity colours (including the user's), and the names and counts written below it. The raw state from the dump is beside it.
 - **CPU:** the 15 threads with the most CPU time as Pen Blue bars on one scale, then the sum of the others and the total as text. A bar of the sum would flatten the scale. The text says that the time is cumulative and is not usage.
 
 Rows that act have the same hover and selection as table rows, and hold one real button for the keyboard.
