@@ -12,6 +12,7 @@ const ICONS = {
   report: "M6 3h9l4 4v14H6zM9 12h7M9 16h7M14 3v5h5",
   up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
+  options: "M4 7h10M18 7h2M14 5h4v4h-4zM4 17h2M10 17h10M6 15h4v4H6z",
 };
 
 export function icon(name) {
@@ -34,6 +35,24 @@ export const SEVERITIES = [
   ["internal", "No Java stack"],
 ];
 export const SEVERITY = Object.fromEntries(SEVERITIES);
+
+const lum = (hex) =>
+  [1, 3, 5]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+// Black, not --ink: ink can fall below 4.5:1 where white stops passing.
+export const onColour = (hex) => (1.05 / (lum(hex) + 0.05) >= 4.5 ? "#fff" : "#000");
+console.assert(onColour("#767676") === "#fff" && onColour("#777777") === "#000", "contrast threshold");
+
+/** Sets fill, text, and hover of one severity on el. fallback is that triple in app.css. */
+export function paint(el, severity, value, fallback) {
+  const custom = /^#[0-9a-f]{6}$/i.test(value) && value.toLowerCase() !== fallback[0].toLowerCase();
+  const on = custom && onColour(value);
+  // Hover moves away from the text colour, except near black, which can only get lighter.
+  const triple = custom ? [value, on, `color-mix(in srgb, ${value} 85%, ${on === "#fff" && lum(value) > 0.03 ? "#000" : "#fff"})`] : fallback;
+  [`--${severity}`, `--on-${severity}`, `--${severity}-hover`].forEach((name, i) => el.style.setProperty(name, triple[i]));
+}
 
 /** h("button.primary", { onclick }, "Open") */
 export function h(tag, props, ...children) {
