@@ -286,7 +286,7 @@ Two joined buttons choose between two views of the same data. The active side is
 Patterns the user names are printed labels: sans, never shortened like method names, and never in severity colours. Diagnosis lists them with a thread count. The thread table has a Pattern column only when the dump has a match.
 
 ### State Labels
-IDLE, LISTEN, and KEEP-ALIVE mark threads that only wait for work. They are slate text without a fill, never severity colours. The thread table has a Label column only when a thread of the dump has one. In the monitor tree, each thread shows its direct and total waiters in slate.
+IDLE, LISTEN, and KEEP-ALIVE mark threads that only wait for work. They are slate text without a fill, never severity colours. In the thread table the label sits after the thread name, so the table is no wider. In the monitor tree, each thread shows its direct and total waiters in slate.
 
 ### Cards / Containers
 - **Dump card:** time, file name, thread count, and a small severity bar. The current card is white; the others are Raised Shell.
