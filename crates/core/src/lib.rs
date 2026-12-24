@@ -4,8 +4,11 @@ pub mod analysis;
 pub mod compare;
 mod hotspot;
 mod javacore;
+mod mask;
 pub mod report;
+pub mod server;
 pub mod session;
+pub mod settings;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -180,6 +183,30 @@ pub struct GcEvent {
     pub text: String,
 }
 
+/// The latest allocation the JVM's trace history shows as failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FailedAllocation {
+    pub bytes: u64,
+    pub space: String,
+    /// None when the class list of the dump does not hold the address.
+    pub class: Option<String>,
+}
+
+/// One `ulimit` row, as printed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Limit {
+    pub name: String,
+    pub soft: String,
+    pub hard: String,
+}
+
+/// One environment variable, unmasked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Dump {
     /// File name, plus the position when the file holds several dumps.
@@ -195,8 +222,19 @@ pub struct Dump {
     /// Environment facts in dump order.
     pub info: Vec<(String, String)>,
     pub arguments: Vec<String>,
+    pub limits: Vec<Limit>,
+    pub env: Vec<EnvVar>,
+    /// The thread that wrote the dump, or that crashed. Index into `threads`.
+    pub current_thread: Option<usize>,
     pub threads: Vec<Thread>,
     pub heap: Option<Usage>,
+    /// `-Xmx` in bytes; None when not given, as JVM defaults are not guessed.
+    pub max_heap: Option<u64>,
+    /// `-Xms` in bytes.
+    pub initial_heap: Option<u64>,
+    /// `-Xsoftmx` in bytes: the OpenJ9 limit below `-Xmx`.
+    pub soft_max_heap: Option<u64>,
+    pub failed_allocation: Option<FailedAllocation>,
     pub segments: Vec<Usage>,
     pub native_memory: Vec<MemoryNode>,
     /// Newest first, as in the dump.
@@ -219,14 +257,35 @@ impl Dump {
             cause: None,
             info: Vec::new(),
             arguments: Vec::new(),
+            limits: Vec::new(),
+            env: Vec::new(),
+            current_thread: None,
             threads: Vec::new(),
             heap: None,
+            max_heap: None,
+            initial_heap: None,
+            soft_max_heap: None,
+            failed_allocation: None,
             segments: Vec::new(),
             native_memory: Vec::new(),
             gc_events: Vec::new(),
             jvm_deadlocks: Vec::new(),
             shows_synchronizers: false,
         }
+    }
+
+    fn read_heap_sizes(&mut self) {
+        let options: Vec<&str> = if self.arguments.is_empty() {
+            self.info.iter().find(|i| i.0 == "Command line").map_or(Vec::new(), |i| jvm_options(&i.1))
+        } else {
+            self.arguments.iter().map(String::as_str).collect()
+        };
+        // Unreadable values are skipped: OpenJ9 also has `-Xmxcl25` and `-Xmso256k`.
+        let last = |flags: [&str; 2]| options.iter().filter_map(|o| flags.iter().find_map(|f| o.strip_prefix(f)).and_then(size)).next_back();
+        let max = last(["-Xmx", "-XX:MaxHeapSize="]);
+        let initial = last(["-Xms", "-XX:InitialHeapSize="]);
+        let soft = last(["-Xsoftmx", "-Xsoftmx"]);
+        (self.max_heap, self.initial_heap, self.soft_max_heap) = (max, initial, soft);
     }
 
     /// Index of the only thread with this name.
@@ -241,6 +300,43 @@ impl Dump {
     fn by_id(&self) -> HashMap<String, usize> {
         self.threads.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect()
     }
+}
+
+/// `256m` in bytes. Zero and values too large for 64 bits give None.
+fn size(text: &str) -> Option<u64> {
+    let shift = match text.bytes().last()? {
+        b'k' | b'K' => 10,
+        b'm' | b'M' => 20,
+        b'g' | b'G' => 30,
+        b't' | b'T' => 40,
+        _ => 0,
+    };
+    let digits = &text[..text.len() - usize::from(shift > 0)];
+    digits.parse::<u64>().ok()?.checked_mul(1 << shift).filter(|n| *n > 0)
+}
+
+/// The JVM options of a command line, without the arguments of the program.
+fn jvm_options(line: &str) -> Vec<&str> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    // The path of the launcher may contain spaces.
+    let launcher = words.iter().position(|w| {
+        let file = w.trim_matches('"').rsplit(['/', '\\']).next().unwrap_or("");
+        ["java", "javaw", "java.exe", "javaw.exe"].contains(&file)
+    });
+    let mut rest = words.into_iter().skip(launcher.map_or(1, |i| i + 1));
+    let mut options = Vec::new();
+    while let Some(word) = rest.next() {
+        match word {
+            "-jar" | "-m" | "--module" => break,
+            "-cp" | "-classpath" | "--class-path" | "-p" | "--module-path" | "--upgrade-module-path" | "--add-modules" | "--add-opens" | "--add-exports" | "--add-reads" => {
+                rest.next();
+            }
+            // The main class.
+            _ if !word.starts_with('-') => break,
+            _ => options.push(word),
+        }
+    }
+    options
 }
 
 /// Decodes a dump file. Windows PowerShell redirection writes UTF-16.
@@ -265,6 +361,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let many = dumps.len() > 1;
     for (i, dump) in dumps.iter_mut().enumerate() {
+        dump.read_heap_sizes();
         dump.label = if many { format!("{file} #{}", i + 1) } else { file.to_string() };
     }
     dumps

@@ -37,7 +37,7 @@ fn tag(severity: Severity) -> String {
     format!("<span class=\"tag {class}\">{label}</span>")
 }
 
-fn bytes(n: u64) -> String {
+pub(crate) fn bytes(n: u64) -> String {
     match n {
         0..1024 => format!("{n} B"),
         1024..1_048_576 => format!("{:.1} KB", n as f64 / 1024.0),
@@ -152,6 +152,9 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     for (name, value) in facts.into_iter().chain(dump.cause.as_ref().map(|c| ("Reason", c))).filter(|(_, v)| !v.is_empty()) {
         *out += &format!("<dt>{name}</dt><dd class=\"value\">{}</dd>", Text(value));
     }
+    if let Some(i) = dump.current_thread {
+        *out += &format!("<dt>Current thread</dt><dd>{}</dd>", link(i));
+    }
     *out += "</dl><ul class=\"strip\">";
     for (severity, class, label) in SEVERITIES {
         let n = analysis.severity.iter().filter(|s| **s == severity).count();
@@ -192,14 +195,38 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
 
     memory(out, dump, analysis);
 
-    if !dump.info.is_empty() || !dump.arguments.is_empty() {
+    if !dump.info.is_empty() || !dump.arguments.is_empty() || !dump.limits.is_empty() || !dump.env.is_empty() {
+        // Every secret is collected before anything is written.
+        let mut secrets = Vec::new();
+        for a in &dump.arguments {
+            mask::jvm_argument(a, &mut secrets);
+        }
+        for v in &dump.env {
+            mask::variable(&v.name, &v.value, &mut secrets);
+        }
+        for (_, value) in &dump.info {
+            mask::line(value, &mut secrets);
+        }
         *out += "<h3>JVM</h3><dl>";
         for (name, value) in &dump.info {
-            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(value));
+            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::redact(value, &secrets, mask::line)));
         }
         *out += "</dl>";
+        if !dump.limits.is_empty() {
+            *out += "<table><thead><tr><th scope=\"col\">User limit</th><th class=\"n\" scope=\"col\">Soft</th><th class=\"n\" scope=\"col\">Hard</th></tr></thead><tbody>";
+            for l in &dump.limits {
+                *out += &format!("<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr>", Text(&l.name), Text(&l.soft), Text(&l.hard));
+            }
+            *out += "</tbody></table>";
+        }
         if !dump.arguments.is_empty() {
-            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(dump.arguments.len(), "JVM argument"), Text(dump.arguments.join("\n")));
+            let lines: Vec<String> = dump.arguments.iter().map(|a| mask::redact(a, &secrets, mask::jvm_argument)).collect();
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(lines.len(), "JVM argument"), Text(lines.join("\n")));
+        }
+        if !dump.env.is_empty() {
+            let shown = |v: &EnvVar| mask::redact(&v.value, &secrets, |value, s| mask::variable(&v.name, value, s));
+            let lines: Vec<String> = dump.env.iter().map(|v| format!("{}={}", v.name, shown(v))).collect();
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(lines.len(), "environment variable"), Text(lines.join("\n")));
         }
     }
 
@@ -234,10 +261,15 @@ fn groups(out: &mut String, heading: &str, groups: &[Group], name: impl Fn(&Grou
 
 fn memory(out: &mut String, dump: &Dump, analysis: &Analysis) {
     let usage: Vec<&Usage> = dump.heap.iter().chain(&dump.segments).collect();
-    if usage.is_empty() && dump.native_memory.is_empty() && analysis.gc.is_none() {
+    let sizes = [("Maximum heap (-Xmx)", dump.max_heap), ("Initial heap (-Xms)", dump.initial_heap)];
+    if usage.is_empty() && dump.native_memory.is_empty() && analysis.gc.is_none() && sizes.iter().all(|s| s.1.is_none()) {
         return;
     }
     *out += "<h3>Memory</h3>";
+    let settings: String = sizes.iter().filter_map(|(name, size)| size.map(|n| format!("<dt>{name}</dt><dd>{}</dd>", bytes(n)))).collect();
+    if !settings.is_empty() {
+        *out += &format!("<dl>{settings}</dl>");
+    }
     if let Some(gc) = &analysis.gc {
         *out += &format!("<dl>{}</dl>", gc_facts(gc));
     }

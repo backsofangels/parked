@@ -1,10 +1,13 @@
 //! What a single dump means: severity of each thread, lock contention, findings.
 
+use crate::report::bytes;
+use crate::server::{self, Pool, Request};
 use crate::*;
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Severity of a thread, worst first. The same scale is used in every view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Deadlocked,
@@ -82,6 +85,10 @@ pub struct Analysis {
     pub stacks: Vec<Group>,
     pub findings: Vec<Finding>,
     pub gc: Option<GcRate>,
+    /// Largest first.
+    pub pools: Vec<Pool>,
+    /// Most threads first.
+    pub requests: Vec<Request>,
 }
 
 pub fn analyze(dump: &Dump) -> Analysis {
@@ -89,7 +96,10 @@ pub fn analyze(dump: &Dump) -> Analysis {
     let severity = severities(dump, &deadlocks);
     let monitors = monitors(dump);
     let gc = gc_rate(dump.gc_events.iter().rev());
-    let findings = findings(dump, &deadlocks, &monitors);
+    let pools = server::pools(dump, &severity);
+    let mut findings = findings(dump, &deadlocks, &monitors);
+    findings.extend(server::findings(dump, &severity, &pools));
+    findings.sort_by_key(|f| f.level);
     Analysis {
         methods: groups(dump, 1, |t| t.top_method().map(str::to_string)),
         stacks: groups(dump, 2, |t| {
@@ -101,6 +111,8 @@ pub fn analyze(dump: &Dump) -> Analysis {
         monitors,
         findings,
         gc,
+        requests: server::requests(dump),
+        pools,
     }
 }
 
@@ -219,6 +231,113 @@ fn reach(waiters: &[Vec<usize>], from: &[usize]) -> Vec<usize> {
     result
 }
 
+/// `IDLE`, `LISTEN` or `KEEP-ALIVE` for a thread that only waits for work.
+/// Conservative: the top frames decide, and an unknown stack stays unlabelled.
+pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
+    if matches!(severity, Severity::Deadlocked | Severity::Blocked | Severity::Internal) {
+        return None;
+    }
+    let frames: Vec<&str> = t.frames().map(method).collect();
+    let top = *frames.first()?;
+    // What is left once the frames of sleeping and parking are gone: who waits.
+    let at = frames.iter().position(|f| !is_wait(f))?;
+    let waiter = frames[at];
+
+    // Selectors and `accept`.
+    let selects = [".EPoll.wait", ".EPollArrayWrapper.epollWait", ".WEPoll.wait", "$SubSelector.poll0", ".KQueue.poll", ".KQueueArrayWrapper.kevent0", ".PollArrayWrapper.poll0", ".DevPollArrayWrapper.poll0"];
+    let accepts = |f: &str| [".accept", ".accept0", ".socketAccept", ".timedAccept"].iter().any(|a| f.ends_with(a)) && (f.starts_with("sun.nio.ch.") || f.starts_with("java.net."));
+    // `Net.poll` and `NioSocketImpl.park` also serve reads, so the caller decides.
+    let polls = |f: &&str| matches!(*f, "sun.nio.ch.Net.poll" | "sun.nio.ch.NioSocketImpl.park");
+    let selector = is_jdk(top) && selects.iter().any(|s| top.ends_with(s)) || top.starts_with("io.netty.channel.epoll.Native.epollWait");
+    // Client I/O uses selectors too, so only a server's event loop, or the JDK alone, listens.
+    let loops = ["io.netty.channel.nio.NioEventLoop.", "io.netty.channel.nio.NioIoHandler.", "io.netty.channel.epoll.EpollEventLoop.", "io.netty.channel.epoll.EpollIoHandler.", "org.apache.tomcat.util.net.NioEndpoint$Poller.", "org.eclipse.jetty.io.ManagedSelector", "org.xnio.nio.WorkerThread."];
+    // `com.ibm.` counts as product code here: it also holds database and messaging clients.
+    let under_select = |f: &&&str| !(is_jdk(f) && !f.starts_with("com.ibm.") || f.starts_with("io.netty.channel.epoll.Native.") || f.starts_with("io.netty.channel.nio.SelectedSelectionKeySetSelector."));
+    let listens = selector && frames.iter().find(under_select).is_none_or(|f| loops.iter().any(|l| f.starts_with(l)));
+    // The event loop of WebSphere's native asynchronous I/O.
+    let aio = top.starts_with("com.ibm.io.async.AsyncLibrary.") && frames.iter().any(|f| f.ends_with(".runEventProcessingLoop"));
+    if listens || aio || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
+        return Some("LISTEN");
+    }
+
+    // An HTTP server blocked on the next request line of a connection it keeps open.
+    let reads = ["java.net.SocketInputStream.socketRead0", "sun.nio.ch.SocketDispatcher.read0", "sun.nio.ch.FileDispatcherImpl.read0", "sun.nio.ch.Net.poll"].contains(&top);
+    let plumbing = |f: &&str| is_jdk(f) || f.starts_with("org.apache.tomcat.util.net.") || f.contains("InputBuffer.") && (f.ends_with(".fill") || f.ends_with(".read"));
+    let request_line = |f: &&str| f.starts_with("org.apache.coyote.") && f.ends_with("InputBuffer.parseRequestLine");
+    if reads && frames.iter().find(|f| !plumbing(f)).is_some_and(request_line) {
+        return Some("KEEP-ALIVE");
+    }
+    // The JDK's HTTP client, keeping idle connections.
+    if matches!(waiter, "sun.net.www.http.KeepAliveCache.run" | "sun.net.www.http.KeepAliveStreamCleaner.run") {
+        return Some("KEEP-ALIVE");
+    }
+
+    // A worker in `getTask` waits for tasks if only the JDK and the pool's queue sit above it,
+    // and it is not stuck taking the queue's own lock.
+    let worker = frames.iter().position(|f| f.ends_with(".ThreadPoolExecutor.getTask")).is_some_and(|n| {
+        frames[..n].iter().all(|f| {
+            let (class, name) = f.rsplit_once('.').unwrap_or(("", f));
+            let locks = class.starts_with("java.util.concurrent.locks.Reentrant") && name.starts_with("lock");
+            !locks && (is_jdk(f) && !f.starts_with("com.ibm.") || class.ends_with("Queue"))
+        })
+    });
+    let idle = worker
+        || top == "java.lang.ref.Reference.waitForReferencePendingList"
+        || matches!(waiter, "java.util.concurrent.ForkJoinPool.awaitWork" | "java.util.TimerThread.mainLoop" | "jdk.internal.ref.CleanerImpl.run" | "java.lang.ref.Finalizer$FinalizerThread.run")
+        // The reference handler of Java 8 and older.
+        || at > 0 && (waiter.starts_with("java.lang.ref.Reference.") || waiter.starts_with("java.lang.ref.Reference$"))
+        // The thread pools of WebSphere, traditional and Liberty.
+        || at > 0 && ["com.ibm.ws.util.BoundedBuffer", "com.ibm.ws.threading.internal.BoundedBuffer"].iter().any(|b| waiter.starts_with(b)) && frames[at..].iter().take(3).any(|f| f.ends_with(".BoundedBuffer.take") || f.ends_with(".BoundedBuffer.poll"));
+    idle.then_some("IDLE")
+}
+
+/// A frame of the JDK that only sleeps, waits or parks.
+fn is_wait(method: &str) -> bool {
+    ["java.lang.Object.wait", "java.lang.Thread.sleep", "jdk.internal.misc.Unsafe.park", "sun.misc.Unsafe.park", "java.util.concurrent.locks.", "java.lang.ref.ReferenceQueue.", "java.lang.ref.NativeReferenceQueue.", "java.util.concurrent.ForkJoinPool.managedBlock", "java.util.concurrent.ForkJoinPool.unmanagedBlock"]
+        .iter()
+        .any(|p| method.starts_with(p))
+}
+
+/// For each thread, how many wait for it directly and in total. `next[i]` is the
+/// thread `i` waits for. Each thread counts once, and never for itself. Linear.
+pub(crate) fn waiter_counts(next: &[Option<usize>]) -> Vec<(usize, usize)> {
+    let next: Vec<Option<usize>> = next.iter().enumerate().map(|(i, n)| n.filter(|o| *o != i)).collect();
+    let mut counts = vec![(0, 0); next.len()];
+    for o in next.iter().flatten() {
+        counts[*o].0 += 1;
+    }
+    // Leaves first: a thread is done once all its direct waiters are.
+    let mut pending: Vec<usize> = counts.iter().map(|c| c.0).collect();
+    let mut ready: Vec<usize> = (0..next.len()).filter(|i| pending[*i] == 0).collect();
+    while let Some(i) = ready.pop() {
+        if let Some(o) = next[i] {
+            counts[o].1 += counts[i].1 + 1;
+            pending[o] -= 1;
+            if pending[o] == 0 {
+                ready.push(o);
+            }
+        }
+    }
+    // What is left are circles: each member has everyone in the circle and behind it.
+    for start in 0..next.len() {
+        if pending[start] == 0 {
+            continue;
+        }
+        let mut circle = Vec::new();
+        let mut i = start;
+        while pending[i] != 0 {
+            pending[i] = 0;
+            circle.push(i);
+            i = next[i].unwrap_or(start);
+        }
+        let all: usize = circle.iter().map(|i| counts[*i].1 + 1).sum();
+        for i in circle {
+            counts[i].1 = all - 1;
+        }
+    }
+    counts
+}
+
 fn groups(dump: &Dump, min: usize, key: impl Fn(&Thread) -> Option<String>) -> Vec<Group> {
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, t) in dump.threads.iter().enumerate() {
@@ -319,14 +438,19 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     }
     if let Some(cause) = &dump.cause {
         if cause.contains("OutOfMemoryError") {
-            add(Level::Critical, None, "The JVM ran out of memory".into(), cause.clone(), memory_advice(cause), vec![]);
+            let mut detail = cause.clone();
+            if let Some(failed) = dump.failed_allocation.as_ref().filter(|_| is_heap_exhaustion(cause)) {
+                let of = failed.class.as_ref().map_or(String::new(), |c| format!(" for class {c}"));
+                detail += &format!(". Last failed allocation in the trace history: {}{of} from memory space '{}'.", bytes(failed.bytes), failed.space);
+            }
+            add(Level::Critical, None, "The JVM ran out of memory".into(), detail, memory_advice(cause), vec![]);
         } else if cause.contains("\"gpf\"") || cause.contains("\"abort\"") {
             let advice = if cause.contains("\"gpf\"") {
                 "Open the GPINFO section of the javacore and find the failing module. If it is a native library or a driver, update it or report the crash to its vendor. If it belongs to the JVM, install the latest update and, if it happens again, send the javacore and the core dump to the JVM vendor."
             } else {
                 "An abort can come from native code, from the JVM itself, or from a signal sent by another process. Check the error output of the process just before the time of this dump, and the native stack under \"Current thread\" in the javacore if there is one. Keep the core dump."
             };
-            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), advice, vec![]);
+            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), advice, dump.current_thread.into_iter().collect());
         }
     }
 
@@ -364,10 +488,25 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     }
     // After a heap OutOfMemoryError, "not yet a problem" would contradict that finding.
     let heap_ran_out = dump.cause.as_ref().is_some_and(|c| c.contains("OutOfMemoryError") && is_heap_exhaustion(c));
-    if let Some(heap) = dump.heap.as_ref().filter(|h| !heap_ran_out && h.total > 0 && h.used * 10 >= h.total * 9) {
-        let title = format!("Java heap is {}% full", h_percent(heap));
-        let advice = "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.";
-        add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), advice, vec![]);
+    if let Some(heap) = dump.heap.as_ref().filter(|_| !heap_ran_out) {
+        // The committed size stands in when the dump does not give the maximum.
+        let soft = dump.soft_max_heap.filter(|soft| dump.max_heap.is_none_or(|max| *soft < max));
+        let known = soft.map(|n| ("soft maximum heap (-Xsoftmx)", n)).or(dump.max_heap.map(|n| ("maximum heap (-Xmx)", n)));
+        let limit = known.map_or(heap.total, |k| k.1);
+        if limit > 0 && u128::from(heap.used) * 10 >= u128::from(limit) * 9 {
+            let title = format!("Java heap is {}% full", percent(heap.used, limit));
+            let (detail, advice) = match known {
+                Some((option, n)) => (
+                    format!("Measured against the {option} of {}.", bytes(n)),
+                    "The heap cannot grow much further. Part of it may be garbage, so check in the GC log how much stays in use after a full collection. If that stays close to the limit, take a heap dump to see what fills it, and raise the limit only if the application needs that much.",
+                ),
+                None => (
+                    "Measured against the memory committed now, not against -Xmx.".into(),
+                    "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.",
+                ),
+            };
+            add(Level::Warning, None, title, detail, advice, vec![]);
+        }
     }
 
     if !dump.shows_synchronizers {
@@ -386,7 +525,6 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let advice = "Judge these threads by their stack, not by their state. Take several javacores a few seconds apart to see which threads move.";
         add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), advice, vec![]);
     }
-    found.sort_by_key(|f| f.level);
     found
 }
 
@@ -424,7 +562,12 @@ fn holder_advice(t: &Thread) -> &'static str {
 }
 
 pub(crate) fn h_percent(usage: &Usage) -> u64 {
-    usage.used * 100 / usage.total
+    percent(usage.used, usage.total)
+}
+
+/// `total` must not be zero. The numbers come from the dump, so the product may not fit in 64 bits.
+fn percent(used: u64, total: u64) -> u64 {
+    u64::try_from(u128::from(used) * 100 / u128::from(total)).unwrap_or(u64::MAX)
 }
 
 fn describe(state: State) -> &'static str {
@@ -435,5 +578,98 @@ fn describe(state: State) -> &'static str {
         State::Suspended => "suspended",
         State::Waiting | State::Parked => "waiting",
         State::Terminated | State::Unknown => "in an unknown state",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labelled(frames: &[&str], severity: Severity) -> Option<&'static str> {
+        let mut t = Thread::new("t".into(), 1);
+        t.stack = frames.iter().map(|f| StackLine { kind: LineKind::Frame, text: format!("{f}(X.java:1)") }).collect();
+        label(&t, severity)
+    }
+
+    #[test]
+    fn labels_threads_that_only_wait_for_work() {
+        let cases: &[(&str, &[&str])] = &[
+            ("IDLE", &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.locks.LockSupport.park", "java.util.concurrent.ForkJoinPool.managedBlock", "java.util.concurrent.LinkedBlockingQueue.take", "java.util.concurrent.ThreadPoolExecutor.getTask"]),
+            ("IDLE", &["sun.misc.Unsafe.park", "org.apache.tomcat.util.threads.TaskQueue.take", "org.apache.tomcat.util.threads.ThreadPoolExecutor.getTask"]),
+            ("IDLE", &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.ForkJoinPool.awaitWork"]),
+            ("IDLE", &["java.lang.ref.Reference.waitForReferencePendingList"]),
+            ("IDLE", &["java.lang.Object.wait", "java.lang.Object.wait", "java.util.TimerThread.mainLoop"]),
+            ("IDLE", &["java.lang.Object.wait", "java.lang.ref.ReferenceQueue.remove", "java.lang.ref.Finalizer$FinalizerThread.run"]),
+            ("IDLE", &["java.lang.Object.wait", "com.ibm.ws.util.BoundedBuffer.waitGet_", "com.ibm.ws.util.BoundedBuffer.take"]),
+            ("LISTEN", &["sun.nio.ch.Net.accept", "sun.nio.ch.NioSocketImpl.accept"]),
+            ("LISTEN", &["sun.nio.ch.Net.poll", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.timedAccept"]),
+            ("LISTEN", &["java.net.PlainSocketImpl.socketAccept"]),
+            ("LISTEN", &["sun.nio.ch.WindowsSelectorImpl$SubSelector.poll0"]),
+            ("LISTEN", &["sun.nio.ch.EPoll.wait", "sun.nio.ch.SelectorImpl.select", "io.netty.channel.nio.SelectedSelectionKeySetSelector.select", "io.netty.channel.nio.NioEventLoop.select"]),
+            ("LISTEN", &["io.netty.channel.epoll.Native.epollWait0", "io.netty.channel.epoll.Native.epollWait", "io.netty.channel.epoll.EpollEventLoop.run"]),
+            ("LISTEN", &["sun.nio.ch.EPoll.wait", "sun.nio.ch.SelectorImpl.select", "org.apache.tomcat.util.net.NioEndpoint$Poller.run"]),
+            ("KEEP-ALIVE", &["java.net.SocketInputStream.socketRead0", "java.net.SocketInputStream.read", "org.apache.coyote.http11.InternalInputBuffer.fill", "org.apache.coyote.http11.InternalInputBuffer.parseRequestLine", "org.apache.coyote.http11.Http11Processor.process"]),
+            ("KEEP-ALIVE", &["java.lang.Thread.sleep", "sun.net.www.http.KeepAliveCache.run"]),
+            ("KEEP-ALIVE", &["java.lang.Object.wait", "sun.net.www.http.KeepAliveStreamCleaner.run"]),
+        ];
+        for (expected, frames) in cases {
+            assert_eq!(labelled(frames, Severity::Waiting), Some(*expected), "{frames:?}");
+            assert_eq!(labelled(frames, Severity::Blocked), None);
+            assert_eq!(labelled(frames, Severity::Deadlocked), None);
+        }
+    }
+
+    #[test]
+    fn leaves_other_waits_unlabelled() {
+        let cases: &[&[&str]] = &[
+            // A JDBC read inside a servlet.
+            &["java.net.SocketInputStream.socketRead0", "com.ibm.db2.jcc.t4.z.b", "app.Dao.load", "org.apache.coyote.http11.Http11Processor.process"],
+            // A timer task that sleeps.
+            &["java.lang.Thread.sleep", "app.Job.run", "java.util.TimerThread.mainLoop"],
+            &["java.util.function.Consumer.accept", "app.Main.run"],
+            &["app.Visitor.accept"],
+            &["java.net.SocketInputStream.socketRead0", "app.Client.read"],
+            &["sun.nio.ch.Net.poll", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.implRead"],
+            // Client I/O through a selector on a request thread.
+            &["sun.nio.ch.EPoll.wait", "sun.nio.ch.EPollSelectorImpl.doSelect", "sun.nio.ch.SelectorImpl.select", "app.Client.call", "org.apache.coyote.http11.Http11Processor.process"],
+            &["sun.nio.ch.WindowsSelectorImpl$SubSelector.poll0", "sun.nio.ch.SelectorImpl.select", "com.ibm.db2.jcc.t4.z.b"],
+            // Application code, or a lock acquire, inside `getTask`.
+            &["jdk.internal.misc.Unsafe.park", "app.Hook.await", "java.util.concurrent.ThreadPoolExecutor.getTask"],
+            &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire", "java.util.concurrent.locks.ReentrantLock$Sync.lockInterruptibly", "java.util.concurrent.locks.ReentrantLock.lockInterruptibly", "java.util.concurrent.LinkedBlockingQueue.take", "java.util.concurrent.ThreadPoolExecutor.getTask"],
+            &["java.lang.Object.wait", "app.Mailbox.receive"],
+            &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.LinkedBlockingQueue.take", "app.Consumer.run"],
+            &[],
+        ];
+        for frames in cases {
+            assert_eq!(labelled(frames, Severity::Waiting), None, "{frames:?}");
+        }
+    }
+
+    #[test]
+    fn labels_idle_websphere_workers() {
+        let traditional: &[&str] = &["java.lang.Object.wait", "com.ibm.ws.util.BoundedBuffer.waitGet_", "com.ibm.ws.util.BoundedBuffer.take", "com.ibm.ws.util.ThreadPool.getTask", "com.ibm.ws.util.ThreadPool$Worker.run"];
+        let liberty: &[&str] = &["sun.misc.Unsafe.park", "java.util.concurrent.locks.LockSupport.park", "com.ibm.ws.threading.internal.BoundedBuffer$GetQueueLock.await", "com.ibm.ws.threading.internal.BoundedBuffer.waitGet_", "com.ibm.ws.threading.internal.BoundedBuffer.take", "java.util.concurrent.ThreadPoolExecutor.getTask", "java.util.concurrent.ThreadPoolExecutor.runWorker"];
+        for frames in [traditional, liberty] {
+            assert_eq!(labelled(frames, Severity::Waiting), Some("IDLE"), "{frames:?}");
+        }
+        assert_eq!(labelled(&["java.lang.Object.wait", "com.ibm.ws.threading.internal.BoundedBuffer.put", "app.Main.run"], Severity::Waiting), None);
+    }
+
+    #[test]
+    fn labels_the_websphere_event_loop() {
+        let top = "com.ibm.io.async.AsyncLibrary.aio_getioev2";
+        let frames = [top, "com.ibm.io.async.ResultHandler.runEventProcessingLoop", "com.ibm.io.async.ResultHandler$2.run"];
+        assert_eq!(labelled(&frames, Severity::Runnable), Some("LISTEN"));
+        assert_eq!(labelled(&[top, "app.Main.run"], Severity::Runnable), None);
+    }
+
+    #[test]
+    fn counts_each_waiter_once() {
+        // A chain 2 -> 1 -> 0, and 3 -> 0.
+        assert_eq!(waiter_counts(&[None, Some(0), Some(1), Some(0)]), [(2, 3), (1, 1), (0, 0), (0, 0)]);
+        // A circle of 0 and 1 with 2 -> 1 behind it, and a thread waiting for itself.
+        assert_eq!(waiter_counts(&[Some(1), Some(0), Some(1), Some(3)]), [(1, 2), (2, 2), (0, 0), (0, 0)]);
+        let chain: Vec<Option<usize>> = (0..100_000usize).map(|i| i.checked_sub(1)).collect();
+        assert_eq!(waiter_counts(&chain)[0], (1, 99_999));
     }
 }

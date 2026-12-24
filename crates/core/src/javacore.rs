@@ -21,6 +21,9 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let mut dumps: Vec<Dump> = Vec::new();
     let mut locks = Locks::default();
     let mut deadlock_open = false;
+    let mut classes: Option<u64> = None;
+    // Address of the class of the failed allocation, until the class list names it.
+    let mut wanted: Option<String> = None;
 
     for (n, line) in text.lines().enumerate() {
         let line = line.trim_end();
@@ -28,9 +31,10 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
         let rest = rest.trim();
         if tag == "0SECTION" && rest.starts_with("TITLE") {
             if let Some(dump) = dumps.last_mut() {
-                finish(dump, std::mem::take(&mut locks));
+                finish(dump, std::mem::take(&mut locks), classes.take());
             }
             dumps.push(Dump::new(Format::Javacore, path));
+            wanted = None;
             continue;
         }
         let Some(dump) = dumps.last_mut() else { continue };
@@ -47,6 +51,27 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             "1CIJAVAVERSION" => dump.jvm = rest.to_string(),
             "1CIUSERARGS" | "1CIENVVARS" | "1CIUSERLIMITS" | "1CISYSINFO" | "1CICPUINFO" | "1CIIGNOREDARGS" => {}
             "2CIUSERARG" => dump.arguments.push(rest.to_string()),
+            "2CIENVVAR" => dump.env.extend(rest.split_once('=').map(|(name, value)| EnvVar { name: name.to_string(), value: value.to_string() })),
+            "2CIUSERLIMIT" => dump.limits.extend(limit(rest)),
+            // Why there are no limits, or why one of them is missing.
+            "2CIULIMITERR" => info(dump, "User limits", rest),
+            // One line per class loader.
+            "3CLNMBRLOADEDCL" => {
+                if let Some(n) = rest.rsplit(' ').next().and_then(|n| n.parse::<u64>().ok()) {
+                    classes = Some(classes.unwrap_or(0).saturating_add(n));
+                }
+            }
+            // The current thread comes first, between these two headings.
+            "1XMCURTHDINFO" => {
+                if dump.threads.is_empty() {
+                    dump.current_thread = Some(0);
+                }
+            }
+            "1XMTHDINFO" => {
+                if dump.threads.is_empty() {
+                    dump.current_thread = None;
+                }
+            }
             "2XHOSLEVEL" => info(dump, "Operating system", rest.split_once(": ").map_or(rest, |r| r.1)),
             "3XHNUMCPUS" => info(dump, "Processors", rest.split_once(": ").map_or(rest, |r| r.1)),
             "1CICMDLINE" => info(dump, "Command line", rest),
@@ -74,7 +99,22 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             }
             "1STSEGTOTAL" => set(dump.segments.last_mut(), |s| s.total = amount(rest)),
             "1STSEGINUSE" => set(dump.segments.last_mut(), |s| s.used = amount(rest)),
-            "3STHSTTYPE" => dump.gc_events.extend(gc_event(rest)),
+            "3STHSTTYPE" => {
+                dump.gc_events.extend(gc_event(rest));
+                note_failure(dump, &mut wanted, rest);
+            }
+            // The history of the current thread; not part of the GC history.
+            "3XEHSTTYPE" => note_failure(dump, &mut wanted, rest),
+            // `java/lang/String(0x00000000001EFE00 shared)`
+            "3CLTEXTCLASS" if wanted.is_some() => {
+                if let Some((name, at)) = rest.rsplit_once("(0x")
+                    && wanted == Some(address(at.split([' ', ')']).next().unwrap_or("")))
+                    && let Some(failed) = &mut dump.failed_allocation
+                {
+                    failed.class = Some(name.replace('/', "."));
+                    wanted = None;
+                }
+            }
             _ if tag.ends_with("MEMUSER") => dump.native_memory.extend(memory_node(tag, rest)),
             _ if tag.contains("LK") => lock_line(dump, &mut locks, &mut deadlock_open, tag, rest),
             _ if tag.contains("XM") || tag.contains("XE") => thread_line(dump, tag, rest, n + 1),
@@ -82,7 +122,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
         }
     }
     if let Some(dump) = dumps.last_mut() {
-        finish(dump, locks);
+        finish(dump, locks, classes);
     }
     dumps
 }
@@ -103,6 +143,13 @@ fn heap(dump: &mut Dump) -> &mut Usage {
     dump.heap.get_or_insert(Usage { name: "Java heap".into(), total: 0, used: 0 })
 }
 
+/// `RLIMIT_NOFILE         1024  unlimited`
+fn limit(rest: &str) -> Option<Limit> {
+    let (rest, hard) = rest.rsplit_once(char::is_whitespace)?;
+    let (name, soft) = rest.trim_end().rsplit_once(char::is_whitespace)?;
+    Some(Limit { name: name.trim_end().to_string(), soft: soft.to_string(), hard: hard.to_string() })
+}
+
 /// `Total memory: 8388608 (0x800000)`, or bare hexadecimal in Java 5 and 6.
 fn amount(text: &str) -> u64 {
     let value = text.rsplit_once(": ").map_or(text, |v| v.1).trim();
@@ -121,7 +168,7 @@ fn memory_node(tag: &str, rest: &str) -> Option<MemoryNode> {
     let (name, bytes) = left.rsplit_once(": ")?;
     let number = |s: &str| s.replace(',', "").parse().ok();
     Some(MemoryNode {
-        depth: tag[..1].parse().ok()?,
+        depth: tag.chars().next()?.to_digit(10)? as usize,
         name: name.to_string(),
         bytes: number(bytes)?,
         allocations: number(allocations.split(' ').next()?)?,
@@ -137,6 +184,23 @@ fn gc_event(rest: &str) -> Option<GcEvent> {
         at: ((h * 60 + m) * 60 + s) * 1000 + ns / 1_000_000,
         text: text.split_once(" - ").map_or(text, |t| t.1).trim().to_string(),
     })
+}
+
+/// Both histories are newest first, and the GC history comes first in the file, so the first failure wins.
+/// `... J9AllocateIndexableObject() returning NULL! 16 bytes requested for object of class 1EFE00 from memory space 'Generational' id=1`
+fn note_failure(dump: &mut Dump, wanted: &mut Option<String>, rest: &str) {
+    if dump.failed_allocation.is_some() {
+        return;
+    }
+    let Some((call, text)) = rest.split_once("() returning NULL! ") else { return };
+    if !call.ends_with("J9AllocateObject") && !call.ends_with("J9AllocateIndexableObject") {
+        return;
+    }
+    let Some((bytes, text)) = text.split_once(" bytes requested for object of class ") else { return };
+    let Some((class, space)) = text.split_once(" from memory space '") else { return };
+    let (Ok(bytes), Some((space, _))) = (bytes.parse(), space.rsplit_once('\'')) else { return };
+    *wanted = Some(address(&class.to_ascii_lowercase()));
+    dump.failed_allocation = Some(FailedAllocation { bytes, space: space.to_string(), class: None });
 }
 
 /// `0x0000000000166A00` and `0x166a00` name the same thread.
@@ -258,7 +322,8 @@ fn header(rest: &str, n: usize) -> Thread {
     };
     let attributes = &rest[split + 1..];
     let value = |key| between(attributes, key, ",").map(|v| v.trim_end_matches(')'));
-    let mut t = Thread::new(rest[1..split].to_string(), n);
+    // `split` is 0 when the opening quote is also the closing one.
+    let mut t = Thread::new(rest.get(1..split).unwrap_or_default().to_string(), n);
     t.id = value("J9VMThread:").or_else(|| value("TID:")).map(address).unwrap_or_default();
     t.priority = value("prio=").and_then(|v| v.parse().ok());
     t.raw_state = value("state:").unwrap_or("").to_string();
@@ -296,7 +361,10 @@ fn wait(rest: &str) -> Option<Wait> {
     Some(Wait { lock: object(lock), kind, owner })
 }
 
-fn finish(dump: &mut Dump, locks: Locks) {
+fn finish(dump: &mut Dump, locks: Locks, classes: Option<u64>) {
+    if let Some(n) = classes {
+        info(dump, "Loaded classes", &n.to_string());
+    }
     dump.shows_synchronizers = true;
     dump.jvm_deadlocks.retain(|c| !c.is_empty());
 
@@ -314,6 +382,7 @@ fn finish(dump: &mut Dump, locks: Locks) {
         }
     }
     dump.threads = threads;
+    dump.current_thread = dump.current_thread.filter(|i| *i < dump.threads.len());
     let ids = dump.by_id();
 
     for q in locks.queued {
@@ -366,6 +435,14 @@ mod tests {
     use super::*;
 
     const HEAD: &str = "0SECTION       TITLE subcomponent dump routine\n";
+
+    #[test]
+    fn malformed_lines_do_not_panic() {
+        let text = format!("{HEAD}\u{FFFD}MEMUSER       +--A: 1 bytes / 1 allocations\n3XMTHREADINFO      \" J9VMThread:0x1\n");
+        let d = parse("x", &text).remove(0);
+        assert!(d.native_memory.is_empty());
+        assert_eq!((d.threads[0].name.as_str(), d.threads[0].id.as_str()), ("", "0x1"));
+    }
 
     #[test]
     fn class_initialization_names_its_owner() {

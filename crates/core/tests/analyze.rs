@@ -82,7 +82,7 @@ fn ten_thousand_threads_stay_fast() {
         let lock = i / 10 * 10;
         let held = if i == lock { format!("\t- locked <0x{lock:x}1> (a L)\n") } else { format!("\t- waiting to lock <0x{lock:x}1> (a L)\n") };
         let state = if i == lock { "RUNNABLE" } else { "BLOCKED (on object monitor)" };
-        text += &format!("\"t-{i}\" #{i} prio=5 tid=0x{i:x} nid=0x1 runnable [0x2]\n   java.lang.Thread.State: {state}\n\tat a.B.c(B.java:1)\n{held}\n");
+        text += &format!("\"WebContainer : {i}\" #{i} prio=5 tid=0x{i:x} nid=0x1 runnable [0x2]\n   java.lang.Thread.State: {state}\n\tat a.B.c(B.java:1)\n{held}\tat javax.servlet.http.HttpServlet.service(H.java:1)\n\n");
     }
     let start = std::time::Instant::now();
     let dump = parse("big", &text).remove(0);
@@ -210,4 +210,191 @@ fn compare_names_an_owner_missing_from_the_dump() {
     let analysis = analyze(&dump);
     let c = compare(&[(&dump, &analysis)]);
     assert_eq!(c.monitors[0].cells[0].as_ref().unwrap().owner.as_deref(), Some("0x999900"));
+}
+
+#[test]
+fn one_dump_has_no_hang_suspects() {
+    for file in ["hotspot21-l-1.txt", "openj9-1.txt"] {
+        let (d, a) = load(file);
+        let c = compare(&[(&d, &a)]);
+        assert_eq!(c.threads.len(), d.threads.len(), "{file}");
+        assert!(c.threads.iter().all(|r| r.suspect.is_none() && r.cpu_delta_ms.is_none()), "{file}");
+        assert!(!c.monitors.is_empty(), "{file}");
+    }
+}
+
+/// A javacore with these lines around one thread.
+fn javacore(before: &str, after: &str) -> (Dump, Analysis) {
+    let text = format!("0SECTION       TITLE subcomponent dump routine\n{before}3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n{after}");
+    let dump = parse("x", &text).remove(0);
+    let analysis = analyze(&dump);
+    (dump, analysis)
+}
+
+#[test]
+fn reads_heap_sizes_from_arguments_or_the_command_line() {
+    let sizes = |lines: &str| {
+        let d = javacore(lines, "").0;
+        (d.max_heap, d.initial_heap)
+    };
+    let arguments = |list: &[&str]| sizes(&list.iter().map(|a| format!("2CIUSERARG               {a}\n")).collect::<String>());
+    assert_eq!(arguments(&["-Xmx1g", "-Xms512K", "-XX:MaxHeapSize=2G", "-XX:InitialHeapSize=4096", "-Xmxcl25", "-Xmso256k"]), (Some(2 << 30), Some(4096)));
+    assert_eq!(arguments(&["-XX:MaxHeapSize=1t", "-Xmx3m"]), (Some(3 << 20), None));
+    assert_eq!(arguments(&["-Xmx99999999999999999999", "-Xms18446744073709551615g", "-Xmx0", "-Xmx", "-Xms\u{e9}", "-XX:MaxRAMPercentage=75"]), (None, None));
+    let command = |line: &str| sizes(&format!("1CICMDLINE     {line}\n"));
+    assert_eq!(command("C:\\Program Files\\Java\\bin\\java.exe -Xms1m -cp a.jar -Xmx2m Main -Xmx9g"), (Some(2 << 20), Some(1 << 20)));
+    assert_eq!(command("/usr/bin/java -jar a.jar -Xmx9g"), (None, None));
+    assert_eq!(command("java Main -Xmx9g"), (None, None));
+    let (dump, analysis) = javacore("2CIUSERARG               -Xmx1g\n", "");
+    let html = dump_core::report::report(&[(&dump, &analysis)]);
+    assert!(html.contains("<dt>Maximum heap (-Xmx)</dt><dd>1.00 GB</dd>") && !html.contains("Initial heap"));
+}
+
+#[test]
+fn the_heap_is_judged_against_the_maximum_when_known() {
+    let finding = |max: &str, used: u64| {
+        let heap = format!("2CIUSERARG               {max}\n1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: {used} (0x0)\n");
+        javacore(&heap, "").1.findings.into_iter().find(|f| f.title.starts_with("Java heap is"))
+    };
+    assert!(finding("-Xmx1000", 95).is_none());
+    let full = finding("-Xmx100", 90).unwrap();
+    assert_eq!(full.title, "Java heap is 90% full");
+    assert!(full.detail.contains("maximum heap") && full.advice.contains("cannot grow"));
+    assert!(finding("-Xmx100", u64::MAX).is_some());
+    assert!(finding("-Xfuture", u64::MAX).is_some());
+    let args = |max: &str, soft: &str| format!("{max}\n2CIUSERARG               {soft}");
+    let soft = finding(&args("-Xmx1000", "-Xsoftmx100"), 95).unwrap();
+    assert!(soft.detail.contains("(-Xsoftmx)"), "{}", soft.detail);
+    assert!(finding("-Xsoftmx100", 95).unwrap().detail.contains("(-Xsoftmx)"));
+    assert!(finding(&args("-Xmx100", "-Xsoftmx1000"), 95).unwrap().detail.contains("(-Xmx)"));
+    assert!(finding(&args("-Xmx100", "-Xsoftmxbad"), 95).unwrap().detail.contains("(-Xmx)"));
+}
+
+#[test]
+fn an_out_of_memory_error_shows_the_last_failed_allocation() {
+    const OOM: &str = "1TISIGINFO     Dump Event \"systhrow\" (00040000) Detail \"java/lang/OutOfMemoryError\" \"Java heap space\" received\n";
+    const CLASSES: &str = "3CLTEXTCLASS           [Ljava/lang/String;(0x00000000001EFE00 shared)\n";
+    let history = |tag: &str, call: &str, bytes: u64, class: &str| {
+        format!("{tag}     22:11:11:974562015 GMT j9mm.101 -   {call}() returning NULL! {bytes} bytes requested for object of class {class} from memory space 'Generational' id=00000281E2B622C0\n")
+    };
+    let detail = |before: &str| {
+        let (dump, a) = javacore(&format!("{OOM}{before}"), CLASSES);
+        (a.findings[0].detail.clone(), dump.gc_events.len())
+    };
+    let plain = detail("").0;
+    assert!(plain.contains("\"Java heap space\""), "{plain}");
+
+    let newest_first = history("3STHSTTYPE", "J9AllocateIndexableObject", 2_097_152, "00000000001EFE00") + &history("3STHSTTYPE", "J9AllocateObject", 16, "1");
+    assert_eq!(detail(&newest_first), (format!("{plain}. Last failed allocation in the trace history: 2.0 MB for class [Ljava.lang.String; from memory space 'Generational'."), 2));
+    // Only in the history of the thread, with a class the dump does not list.
+    let thread = history("3XEHSTTYPE", "J9AllocateObject", 16, "0X0000000000000BAD");
+    assert_eq!(detail(&thread), (format!("{plain}. Last failed allocation in the trace history: 16 B from memory space 'Generational'."), 0));
+    // A failed heap allocation says nothing about other kinds of OutOfMemoryError.
+    for other in ["Failed to create a thread: retVal -1", "native memory exhausted", "Direct buffer memory"] {
+        let (_, a) = javacore(&format!("{}{newest_first}", OOM.replace("Java heap space", other)), CLASSES);
+        assert!(!a.findings[0].detail.contains("Last failed allocation"), "{other}");
+    }
+    assert_eq!(detail("3STHSTTYPE     1:2:3:4 GMT j9mm.101 -   J9AllocateObject() returning NULL! x bytes\n").0, plain);
+}
+
+/// A javacore with one thread per `(name, state, frames)`, top frame first.
+fn server(threads: &[(&str, &str, &[&str])]) -> (Dump, Analysis) {
+    let mut text = String::from("0SECTION       TITLE subcomponent dump routine\n");
+    for (i, (name, state, frames)) in threads.iter().enumerate() {
+        text += &format!("3XMTHREADINFO      \"{name}\" J9VMThread:0x{}, state:{state}, prio=5\n", i + 1);
+        for f in *frames {
+            text += &format!("4XESTACKTRACE                at {f}(X.java:1)\n");
+        }
+    }
+    let dump = parse("x", &text).remove(0);
+    let analysis = analyze(&dump);
+    (dump, analysis)
+}
+
+const IDLE: &[&str] = &["java/lang/Object.wait", "com/ibm/ws/util/BoundedBuffer.waitGet_", "com/ibm/ws/util/BoundedBuffer.take", "com/ibm/ws/util/ThreadPool.getTask", "com/ibm/ws/util/ThreadPool$Worker.run"];
+const BUSY: &[&str] = &["app/Job.run", "com/ibm/ws/util/ThreadPool$Worker.run"];
+
+#[test]
+fn groups_pool_threads_by_name() {
+    let (_, a) = server(&[
+        ("WebContainer : 0", "CW", IDLE),
+        ("WebContainer : DMN1", "R", BUSY),
+        ("Default Executor-thread-3", "R", BUSY),
+        ("Default Executor-thread-12", "R", BUSY),
+        ("alone-thread-1", "R", BUSY),
+        (" : 1", "R", BUSY),
+        (" : 2", "R", BUSY),
+        ("x : DMN", "R", BUSY),
+        ("x : DMN", "R", BUSY),
+        ("-thread-", "R", BUSY),
+        ("-thread-", "R", BUSY),
+    ]);
+    let pools: Vec<_> = a.pools.iter().map(|p| (p.name.as_str(), p.total, p.idle, p.busy)).collect();
+    assert_eq!(pools, [("Default Executor", 2, 0, 2), ("WebContainer", 2, 1, 1)]);
+}
+
+#[test]
+fn reports_a_request_pool_without_an_idle_thread() {
+    let full = |pool: &str, n: usize, last: &[&str]| {
+        let names: Vec<String> = (0..n).map(|i| format!("{pool} : {i}")).collect();
+        let threads: Vec<(&str, &str, &[&str])> = names.iter().enumerate().map(|(i, name)| if i + 1 == n { (name.as_str(), "CW", last) } else { (name.as_str(), "R", BUSY) }).collect();
+        server(&threads).1.findings
+    };
+    let found = full("WebContainer", 4, BUSY);
+    assert_eq!(found[0].title, "No idle thread in pool WebContainer");
+    assert_eq!(found[0].detail, "No idle thread: 4 of 4 busy; the dump does not show the pool's maximum.");
+    assert!(full("WebContainer", 3, BUSY).is_empty(), "too small");
+    assert!(full("WebContainer", 4, IDLE).is_empty(), "one is idle");
+    assert!(full("WebContainer", 4, &[]).is_empty(), "one has no stack");
+    assert!(full("Other", 4, BUSY).is_empty(), "not a request pool");
+    let listener: &[&str] = &["com/ibm/io/async/AsyncLibrary.aio_getioev2", "com/ibm/io/async/ResultHandler.runEventProcessingLoop"];
+    assert!(full("WebContainer", 4, listener).is_empty(), "one listens");
+    let blocked: &[(&str, &str, &[&str])] = &[("WebContainer : 0", "R", BUSY), ("WebContainer : 1", "R", BUSY), ("WebContainer : 2", "R", BUSY), ("WebContainer : 3", "B", BUSY)];
+    assert_eq!(server(blocked).1.findings[0].detail, "No idle thread: 3 of 4 busy and 1 blocked; the dump does not show the pool's maximum.");
+    let (_, a) = server(&[("p : 0", "R", listener), ("p : 1", "R", &[]), ("p : 2", "R", BUSY)]);
+    assert_eq!((a.pools[0].other, a.pools[0].busy), (2, 1));
+}
+
+#[test]
+fn reports_only_real_waits_for_a_pooled_connection() {
+    let pool = "com/ibm/ejs/j2c/FreePool.createOrWaitForConnection";
+    let waiting: &[&str] = &["java/lang/Object.wait", pool, "com/ibm/ejs/j2c/PoolManager.reserve", "com/ibm/ws/rsadapter/jdbc/WSJdbcDataSource.getConnection", "com/ibm/sample/Dao.load"];
+    let creating: &[&str] = &["java/net/SocketInputStream.socketRead0", "com/ibm/db2/jcc/t4/b.a", pool, "app/Dao.load"];
+    let driver: &[&str] = &["java/lang/Object.wait", "com/ibm/db2/jcc/t4/b.a", pool, "app/Dao.load"];
+    let running: &[&str] = &[pool, "app/Dao.load"];
+    let (_, a) = server(&[("a", "CW", waiting), ("b", "R", creating), ("c", "CW", driver), ("d", "B", waiting), ("e", "R", running)]);
+    assert_eq!(a.findings.len(), 1);
+    assert_eq!((a.findings[0].threads.as_slice(), a.findings[0].title.as_str()), ([0].as_slice(), "1 thread waits for a connection from a pool"));
+    assert_eq!(a.findings[0].detail, "Requested by a: com.ibm.sample.Dao.load.");
+    let newer: &[&str] = &["java/lang/Object.wait0", "java/lang/Object.wait", pool, "app/Dao.load"];
+    assert_eq!(server(&[("f", "CW", newer)]).1.findings.len(), 1);
+    let helper: &[&str] = &["java/lang/Object.wait", "com/ibm/ejs/j2c/FreePool.queueRequest", pool, "app/Dao.load"];
+    let (_, a) = server(&[("g", "CW", helper)]);
+    assert_eq!(a.findings[0].detail, "Requested by g: app.Dao.load.");
+    let other: &[&str] = &["java/lang/Object.wait", "com/ibm/ejs/j2c/FreePool.queueRequest", "app/Dao.load"];
+    assert!(server(&[("h", "CW", other)]).1.findings.is_empty());
+    let many = [("w", "CW", waiting); 10];
+    assert!(server(&many).1.findings[0].detail.ends_with("; and 2 more."));
+}
+
+#[test]
+fn groups_requests_by_servlet() {
+    let service = "javax/servlet/http/HttpServlet.service";
+    let wrapper = "com/ibm/ws/webcontainer/servlet/ServletWrapper.service";
+    let shop: &[&str] = &["com/ibm/sample/Dao.load", "com/ibm/sample/Shop.doGet", service, service, wrapper];
+    let other: &[&str] = &["java/lang/Thread.sleep", "com/ibm/sample/Shop.doGet", service, wrapper];
+    let jsp: &[&str] = &["app/_index._jspService", "com/ibm/ws/jsp/runtime/HttpJspBase.service", "jakarta/servlet/http/HttpServlet.service", wrapper];
+    let plain: &[&str] = &["app/Raw.handle", "app/Raw.service", wrapper, wrapper];
+    let bare: &[&str] = &[service];
+    let (_, a) = server(&[("1", "R", shop), ("2", "R", shop), ("3", "CW", other), ("4", "R", jsp), ("5", "R", plain), ("6", "R", bare), ("7", "R", BUSY)]);
+    let got: Vec<_> = a.requests.iter().map(|r| (r.label.as_str(), r.app.as_deref(), r.app_threads, r.threads.len())).collect();
+    assert_eq!(
+        got,
+        [
+            ("com.ibm.sample.Shop", Some("com.ibm.sample.Dao.load"), 2, 3),
+            ("app.Raw.service", Some("app.Raw.handle"), 1, 1),
+            ("app._index", Some("app._index._jspService"), 1, 1),
+            ("javax.servlet.http.HttpServlet", None, 0, 1),
+        ]
+    );
 }

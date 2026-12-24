@@ -1,7 +1,8 @@
 //! The set of open dumps, in time order, and the answers the interface asks for.
 
-use crate::analysis::{Analysis, Severity, analyze};
+use crate::analysis::{Analysis, Severity, analyze, label, waiter_counts};
 use crate::compare::{Comparison, compare};
+use crate::settings::{self, Settings};
 use crate::*;
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ struct Entry {
 pub struct Session {
     entries: Vec<Entry>,
     next: usize,
+    pub settings: Settings,
 }
 
 /// A thread without its stack: enough for lists with thousands of rows.
@@ -33,6 +35,12 @@ pub struct ThreadRow<'a> {
     top: Option<&'a str>,
     waiting: Option<&'a Wait>,
     holds: usize,
+    /// Set when the thread only waits for work.
+    label: Option<&'static str>,
+    /// Threads blocked on the locks this one holds, as the monitor tree shows them.
+    waiters: usize,
+    /// The same, directly or through other locks.
+    waiters_total: usize,
 }
 
 #[derive(Serialize)]
@@ -46,13 +54,29 @@ pub struct DumpView<'a> {
     cause: &'a Option<String>,
     info: &'a [(String, String)],
     arguments: &'a [String],
+    limits: &'a [Limit],
+    env: &'a [EnvVar],
+    current_thread: Option<usize>,
+    /// Only the user's patterns that some thread matches.
+    patterns: Vec<PatternHit<'a>>,
     heap: &'a Option<Usage>,
+    max_heap: Option<u64>,
+    initial_heap: Option<u64>,
+    soft_max_heap: Option<u64>,
+    failed_allocation: &'a Option<FailedAllocation>,
     segments: &'a [Usage],
     native_memory: &'a [MemoryNode],
     gc_events: &'a [GcEvent],
     shows_synchronizers: bool,
     threads: Vec<ThreadRow<'a>>,
     analysis: &'a Analysis,
+}
+
+#[derive(Serialize)]
+pub struct PatternHit<'a> {
+    name: &'a str,
+    description: &'a str,
+    threads: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -69,6 +93,8 @@ pub struct ThreadView<'a> {
 pub struct Failure {
     pub path: String,
     pub message: String,
+    /// About the settings file, not about a dump the user tried to open.
+    pub settings: bool,
 }
 
 impl Session {
@@ -80,10 +106,10 @@ impl Session {
                 continue;
             }
             match std::fs::read(path) {
-                Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}") }),
+                Err(e) => failures.push(Failure { path: path.clone(), message: format!("Cannot read the file: {e}"), settings: false }),
                 Ok(bytes) => {
                     if !self.add(path, &decode(&bytes)) {
-                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file. Open a javacore, the output of jstack or jcmd, or a log that contains one.".into() });
+                        failures.push(Failure { path: path.clone(), message: "No Java thread dump found in this file. Open a javacore, the output of jstack or jcmd, or a log that contains one.".into(), settings: false });
                     }
                 }
             }
@@ -113,7 +139,18 @@ impl Session {
     }
 
     pub fn dumps(&self) -> Vec<DumpView<'_>> {
-        self.entries.iter().map(view).collect()
+        // Matched here and not in `analyze`, so that new settings apply to open dumps.
+        let patterns: Vec<_> = self.settings.patterns.iter().map(|p| (p, p.lines())).collect();
+        self.entries
+            .iter()
+            .map(|e| {
+                let hits = patterns.iter().filter_map(|(p, lines)| {
+                    let threads: Vec<usize> = e.dump.threads.iter().enumerate().filter(|(_, t)| settings::matches(lines, t)).map(|(i, _)| i).collect();
+                    (!threads.is_empty()).then(|| PatternHit { name: &p.name, description: &p.description, threads })
+                });
+                view(e, hits.collect())
+            })
+            .collect()
     }
 
     /// Dumps and analyses in time order; every open dump when `ids` is empty.
@@ -148,9 +185,16 @@ impl Session {
     }
 }
 
-fn view(e: &Entry) -> DumpView<'_> {
+fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
     let d = &e.dump;
-    let threads = d.threads.iter().zip(&e.analysis.severity).map(|(t, severity)| ThreadRow {
+    let mut waits_for = vec![None; d.threads.len()];
+    for m in &e.analysis.monitors {
+        if let Some(owner) = m.owner.thread() {
+            m.blocked.iter().for_each(|i| waits_for[*i] = Some(owner));
+        }
+    }
+    let rows = d.threads.iter().zip(&e.analysis.severity).zip(waiter_counts(&waits_for));
+    let threads = rows.map(|((t, severity), (waiters, waiters_total))| ThreadRow {
         name: &t.name,
         severity: *severity,
         state: t.state,
@@ -162,6 +206,10 @@ fn view(e: &Entry) -> DumpView<'_> {
         top: t.top_method(),
         waiting: t.waiting.as_ref(),
         holds: t.holds.len(),
+        // Others are stuck behind it, so it is not merely waiting for work.
+        label: label(t, *severity).filter(|_| waiters == 0),
+        waiters,
+        waiters_total,
     });
     DumpView {
         id: e.id,
@@ -173,7 +221,15 @@ fn view(e: &Entry) -> DumpView<'_> {
         cause: &d.cause,
         info: &d.info,
         arguments: &d.arguments,
+        limits: &d.limits,
+        env: &d.env,
+        current_thread: d.current_thread,
+        patterns,
         heap: &d.heap,
+        max_heap: d.max_heap,
+        initial_heap: d.initial_heap,
+        soft_max_heap: d.soft_max_heap,
+        failed_allocation: &d.failed_allocation,
         segments: &d.segments,
         native_memory: &d.native_memory,
         gc_events: &d.gc_events,
@@ -201,6 +257,76 @@ mod tests {
         assert_eq!(s.dumps().len(), 2, "opening a file twice changes nothing");
         s.close(1);
         assert_eq!(s.dumps().len(), 1);
+    }
+
+    #[test]
+    fn pools_and_requests_reach_the_interface() {
+        let thread = |n| format!("\"WebContainer : {n}\" #{n} prio=5 tid=0x{n} nid=0x1 runnable\n   java.lang.Thread.State: RUNNABLE\n\tat app.Dao.load(Dao.java:1)\n\tat app.Shop.doGet(Shop.java:1)\n\tat javax.servlet.http.HttpServlet.service(HttpServlet.java:1)\n\n");
+        let mut s = Session::default();
+        assert!(s.add("x", &format!("Full thread dump X (1):\n\n{}{}", thread(1), thread(2))));
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        assert_eq!(view[0]["analysis"]["pools"], serde_json::json!([{ "name": "WebContainer", "total": 2, "idle": 0, "blocked": 0, "other": 0, "busy": 2, "threads": [0, 1] }]));
+        assert_eq!(view[0]["analysis"]["requests"], serde_json::json!([{ "label": "app.Shop", "is_method": false, "app": "app.Dao.load", "app_threads": 2, "threads": [0, 1] }]));
+    }
+
+    #[test]
+    fn heap_sizes_and_failed_allocation_reach_the_interface() {
+        let mut s = Session::default();
+        assert!(s.add("x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n2CIUSERARG               -Xsoftmx512\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n"));
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        assert_eq!(view[0]["max_heap"], 1024);
+        assert!(view[0]["initial_heap"].is_null());
+        assert_eq!(view[0]["soft_max_heap"], 512);
+        assert_eq!(view[0]["failed_allocation"], serde_json::json!({ "bytes": 16, "space": "Flat", "class": null }));
+    }
+
+    #[test]
+    fn labels_and_waiter_counts_reach_the_interface() {
+        let mut s = Session::default();
+        s.open(&[fixture("hotspot21-l-1.txt")]);
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        let threads = view[0]["threads"].as_array().unwrap();
+        let row = |name: &str| threads.iter().find(|t| t["name"] == name).unwrap();
+        for name in ["Reference Handler", "Finalizer", "Common-Cleaner", "Thread-0"] {
+            assert_eq!(row(name)["label"], "IDLE", "{name}");
+        }
+        for name in ["main", "mailbox-consumer", "juc-a", "order-writer"] {
+            assert!(row(name)["label"].is_null(), "{name}");
+        }
+        // The two deadlocked writers wait for each other; three readers queue on one of them.
+        let counts = |name: &str| (row(name)["waiters"].as_u64().unwrap(), row(name)["waiters_total"].as_u64().unwrap());
+        assert_eq!((counts("order-writer"), counts("stock-writer")), ((4, 4), (1, 4)));
+        assert_eq!(row("main")["waiters_total"], 0);
+
+        let mut s = Session::default();
+        s.open(&[fixture("openj9-1.txt")]);
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        let label = |name: &str| view[0]["threads"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["label"].clone();
+        assert_eq!((label("Thread-0"), label("mailbox-consumer")), ("IDLE".into(), serde_json::Value::Null));
+    }
+
+    #[test]
+    fn a_thread_that_others_wait_for_has_no_label() {
+        let worker = "   java.lang.Thread.State: WAITING (parking)\n\tat jdk.internal.misc.Unsafe.park(Native Method)\n\tat java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1)\n";
+        let text = format!(
+            "Full thread dump OpenJDK 64-Bit Server VM (21 mixed mode):\n\n\"holder\" #1 prio=5 tid=0x1 nid=0x1 waiting on condition\n{worker}\t- locked <0x9> (a java.lang.Object)\n\n\"free\" #2 prio=5 tid=0x2 nid=0x2 waiting on condition\n{worker}\n\"queued\" #3 prio=5 tid=0x3 nid=0x3 waiting for monitor entry\n   java.lang.Thread.State: BLOCKED\n\tat app.A.run(A.java:1)\n\t- waiting to lock <0x9> (a java.lang.Object)\n"
+        );
+        let mut s = Session::default();
+        assert!(s.add("x", &text));
+        let threads = &s.dumps()[0].threads;
+        assert_eq!(threads.iter().map(|t| (t.waiters, t.label)).collect::<Vec<_>>(), [(1, None), (0, Some("IDLE")), (0, None)]);
+    }
+
+    #[test]
+    fn new_patterns_apply_to_open_dumps() {
+        let mut s = Session::default();
+        s.open(&[fixture("openj9-1.txt")]);
+        assert!(s.dumps()[0].patterns.is_empty());
+        let pattern = |name: &str, frames: &str| settings::Pattern { name: name.into(), frames: frames.into(), ..Default::default() };
+        s.settings.patterns = vec![pattern("juc", "DeadlockDemo.nestedJuc"), pattern("none", "no.such.Frame")];
+        let dumps = s.dumps();
+        assert_eq!(dumps[0].patterns.len(), 1);
+        assert_eq!((dumps[0].patterns[0].name, dumps[0].patterns[0].threads.len()), ("juc", 2));
     }
 
     #[test]

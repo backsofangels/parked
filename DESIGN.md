@@ -13,6 +13,7 @@ colors:
   waiting: "#f5b700"
   runnable: "#1a7a42"
   internal: "#dfe5ee"
+  track: "#dfe5ee"
   ink: "#17181a"
   muted: "#4d586b"
   card: "#ffffff"
@@ -186,12 +187,15 @@ These are the severity colours, from worst to least urgent.
 - **Runnable Green** (`runnable`): threads that run or are ready to run. White text.
 
 ### Neutral
-- **No-Stack Grey** (`internal`): threads without a Java stack. It is the fifth band, but it is not a severity alarm. It is also the empty part of a memory bar.
+- **No-Stack Grey** (`internal`): threads without a Java stack. It is the fifth band, but it is not a severity alarm. The empty part of a memory bar has the same default colour but its own token (`track`), so an override never changes it.
 - **Ink** (`ink`): body text, headings, and printed labels. It has the same value as Deadlocked Black; the difference is use.
 - **Muted Slate** (`muted`): secondary text, field labels, table headers, and JDK frames in a stack.
 - **Card White** (`card`): the main background, and text on dark fills.
 - **Hairline** (`line`): dividers between rows, sections, and panels.
 - **Control Line** (`control-line`): the edge of buttons and the search field, 3.6:1 on white.
+
+### User Colours
+The five severity colours above are defaults, and the user can replace any of them in Options. Text on a custom colour is white when the contrast is at least 4.5:1, and black otherwise. Hover moves 15% away from the text colour. Each severity has three CSS properties that change together: the fill, `--on-*` for text, and `--*-hover`. The exported report keeps the default colours.
 
 ### Named Rules
 **The Severity Only Rule.** Red, yellow, green, and solid black fills mean thread severity and nothing else. Ink text and ink outlines are allowed, because they are not fills.
@@ -231,7 +235,7 @@ Known exceptions: thread names in table rows are plain ink, because the whole ro
 
 The window is fixed and does not scroll as a whole. A 248px rail on the left lists the open dumps in time order. The main column has 52px tabs, then the severity strip, then the work area. The work area is a flexible list beside a 470px inspector. Each panel scrolls by itself.
 
-The inspector is 380px wide on the Compare view. Memory and JVM have no inspector, and their content stops growing at about 1120px. The severity strip appears only on Diagnosis and Threads.
+The inspector is 380px wide on the Compare view. States, Dumps, Memory, and JVM have no inspector, and their content stops growing at about 1120px. The severity strip appears only on Diagnosis and Threads.
 
 - **Up to 1240px:** the rail becomes 208px and the inspector 380px.
 - **Up to 1020px:** the inspector moves below the list, takes at most 45% of the height, and gets a 2px blue line on top.
@@ -267,7 +271,7 @@ Plain and compact.
 - **Default:** white with Ambulance Blue text and 3px 12px padding.
 - **Hover / Active / Focus:** Pale Tint with a Pen Blue edge on hover, Selected Blue when pressed, and a 2px Pen Blue outline with a 2px gap for keyboard focus. The outline is white on the rail.
 - **Rail primary:** "Open dumps" is white, 38px high, and full width.
-- **Rail quiet:** "Export report" is an outline on the shell with white text.
+- **Rail quiet:** "Options" and "Export report" are an outline on the shell with white text.
 - **Disabled:** 55% opacity.
 
 ### Switch
@@ -276,6 +280,16 @@ Two joined buttons choose between two views of the same data. The active side is
 ### Chips
 - **Severity tag:** a small solid label with the severity word inside. It is not a control.
 - **Filter chip:** Selected Blue with a Pen Blue edge and a close icon. Clicking it removes the filter.
+- **Current thread:** a Pen Blue outline with the words "Current thread" beside the state in the inspector. It is not a control.
+
+### User Patterns
+Patterns the user names are printed labels: sans, never shortened like method names, and never in severity colours. Diagnosis lists them with a thread count. The thread table has a Pattern column only when the dump has a match.
+
+### Pools
+Two plain tables, thread pools and requests in progress, with no severity colours. The first cell of a row is a link that filters Threads to the row's threads. The tab is shown only when the current dump has pools or requests; ten tabs must still fit at 900px.
+
+### State Labels
+IDLE, LISTEN, and KEEP-ALIVE mark threads that only wait for work. They are slate text without a fill, never severity colours. In the thread table the label sits after the thread name, so the table is no wider. In the monitor tree, each thread shows its direct and total waiters in slate.
 
 ### Cards / Containers
 - **Dump card:** time, file name, thread count, and a small severity bar. The current card is white; the others are Raised Shell.
@@ -286,12 +300,25 @@ Two joined buttons choose between two views of the same data. The active side is
 - **Search:** 34px high, white, 4px corners, with a search icon on the left and slate placeholder text.
 - **Focus:** the same 2px Pen Blue outline as buttons.
 - **Checkbox:** the native control at 16px, coloured Pen Blue, always with a text label.
+- **Text field and text area:** the same edge and corners as search, with the label above. Stack frames use the monospace face in ink.
+- **Colour:** the native control at 48 by 30px, beside a sample tag and a Reset button.
+
+### Dialog
+Options is the only dialog. It is centred, at most 640px wide, with 4px corners, a Control Line edge, a shell-tinted backdrop, and no shadow. The title and the buttons stay in place while the middle scrolls. A save error sits above the buttons with an ink border and a warning icon, and typed text is kept.
 
 ### Navigation
 Tabs are text buttons in slate. The current tab is Ambulance Blue with a 3px line below it. Hover shows a pale line. Tabs are disabled until a dump is open.
 
 ### Tables
 Headers are slate on Pale Tint and stay in view. Rows are 32px with a light line below. Hover uses Pale Tint and selection uses Selected Blue. Arrow keys, Page Up, Page Down, Home, and End move the selection. Long names are cut in the middle, because names in a thread pool differ at the end, and the full name is in the tooltip.
+
+### Figures
+Three views show numbers with simple bars drawn in CSS. Every bar has its value in text beside it, and every figure is a real table.
+- **Dumps:** one row per open dump in time order, so that the same number lines up between dumps. The rail stays a list; it is too narrow to compare. A row opens that dump. Heap use has a memory bar when the maximum is known.
+- **States:** one row per state, as Parked groups what the dump says. The bar's length is relative to the largest state (the share column gives the percentage), and it is split by severity, with 2px gaps, the severity colours (including the user's), and the names and counts written below it. The raw state from the dump is beside it.
+- **CPU:** the 15 threads with the most CPU time as Pen Blue bars on one scale, then the sum of the others and the total as text. A bar of the sum would flatten the scale. The text says that the time is cumulative and is not usage.
+
+Rows that act have the same hover and selection as table rows, and hold one real button for the keyboard.
 
 ### Triage Strip (signature)
 - **Bands:** five 80px bands in severity order, from Deadlocked to No Java stack. Each shows a large count and the severity name. A band grows with its share of threads, but never gets narrower than its label needs (122px, or 108px in a narrow window). An empty severity stays in place as a white, disabled band.
@@ -312,7 +339,7 @@ Dump text is untrusted. In the app it always goes into the page as text nodes or
 - **Do** put dump text in the app through text nodes, and escape it in the report.
 - **Do** keep table rows at 32px, because the table draws only the visible rows.
 - **Do** say in words when something is unknown or missing.
-- **Do** keep severity colours the same in the app and in the report.
+- **Do** keep the default severity colours the same in the app and in the report.
 
 ### Don't:
 - **Don't** use red, yellow, green, or a solid black fill for anything except thread severity, including errors, success messages, and buttons.

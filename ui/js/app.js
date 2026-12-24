@@ -1,6 +1,7 @@
 import * as api from "./api.js";
 import { SEVERITIES, SEVERITY, fill, h, icon, plural } from "./dom.js";
 import { inspector } from "./inspector.js";
+import { applyColours, openOptions } from "./options.js";
 import { VIEWS, welcome } from "./views.js";
 
 /** Everything the interface shows follows from this object. */
@@ -23,6 +24,7 @@ export const state = {
   busy: false,
   failures: [],
   message: null,
+  settings: null, // null until the backend answers, so that Save cannot overwrite what was never read
 };
 
 const $ = (id) => document.getElementById(id);
@@ -51,10 +53,13 @@ export function pick(dumpId, index) {
     state.only = null;
     refreshSearch();
     renderRail();
+    renderTabs();
     renderStrip();
     if (state.view !== "compare") renderView();
   }
   document.querySelectorAll("#view .table").forEach((t) => t.redraw());
+  // Rows outside the virtual table mark the picked thread themselves.
+  document.querySelectorAll("#view tr[data-thread]").forEach((row) => (Number(row.dataset.thread) === index ? row.setAttribute("aria-current", "true") : row.removeAttribute("aria-current")));
   renderInspector();
 }
 
@@ -88,15 +93,22 @@ export async function recompare() {
   state.comparison = ids.length ? await api.compare(ids) : null;
 }
 
+/** Takes a response of the backend: every one carries the settings and all the dumps. */
+export function apply({ dumps, failures, settings }) {
+  state.dumps = dumps;
+  state.failures = failures;
+  state.settings = settings;
+  applyColours(settings.colors);
+}
+
 async function load(request) {
   state.busy = true;
   state.message = null;
   renderRail();
   try {
     const before = new Set(state.dumps.map((d) => d.id));
-    const { dumps, failures } = await request;
-    state.dumps = dumps;
-    state.failures = failures;
+    apply(await request);
+    const { dumps } = state;
     const added = dumps.filter((d) => !before.has(d.id));
     if (!dump() || added.length) {
       state.current = (added[0] ?? dumps[0])?.id ?? null;
@@ -124,7 +136,7 @@ function firstPick() {
   return index < 0 ? null : { dump: d.id, index };
 }
 
-function choose(id) {
+export function choose(id) {
   if (id === state.current) return;
   const before = state.picked && dump(state.picked.dump)?.threads[state.picked.index];
   state.current = id;
@@ -147,7 +159,7 @@ export const counts = (d) => {
 const miniStrip = (n) => h("span.mini", { "aria-hidden": "true" }, SEVERITIES.map(([s]) => n[s] > 0 && h(`i.${s}`, { vars: { "flex-grow": n[s] } })));
 
 export const clock = (d) => d.time?.slice(11) ?? "No time";
-const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
+export const manyDays = () => new Set(state.dumps.filter((d) => d.time).map((d) => d.time.slice(0, 10))).size > 1;
 
 function renderRail() {
   fill(
@@ -178,6 +190,7 @@ function renderRail() {
       }),
     ),
     state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+    h("button.quiet", { "data-key": "options", disabled: state.busy || !state.settings, onclick: openOptions }, icon("options"), "Options"),
   );
 }
 
@@ -200,9 +213,12 @@ async function report() {
 }
 
 function renderTabs() {
+  // A view with a condition leaves the bar, and is left, when the dump has nothing for it.
+  const shown = Object.entries(VIEWS).filter(([, v]) => !v.shown || v.shown(dump()));
+  if (!shown.some(([key]) => key === state.view)) state.view = "diagnosis";
   fill(
     $("tabs"),
-    Object.entries(VIEWS).map(([key, v]) =>
+    shown.map(([key, v]) =>
       h("button", { "data-key": `tab-${key}`, "aria-current": state.view === key && "page", disabled: !state.dumps.length, onclick: () => show(key) }, v.label),
     ),
   );
@@ -215,8 +231,10 @@ function renderNotice() {
     renderNotice();
   };
   const { failures, message } = state;
+  const group = (title, list) => list.length > 0 && [h("b", null, title), list.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message))];
+  const files = failures.filter((f) => !f.settings);
   const text = failures.length
-    ? h("div", null, h("b", null, `${plural(failures.length, "file")} could not be opened`), failures.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message)))
+    ? h("div", null, group(`${plural(files.length, "file")} could not be opened`, files), group("Problem with the settings", failures.filter((f) => f.settings)))
     : message && h("p", null, message.text);
   $("notice").className = failures.length ? "error" : (message?.kind ?? "");
   fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
@@ -266,7 +284,7 @@ export function renderInspector() {
   if (!panel.hidden) inspector(panel);
 }
 
-function render() {
+export function render() {
   renderRail();
   renderTabs();
   renderNotice();
@@ -276,12 +294,13 @@ function render() {
 }
 
 const dropZone = (on) => document.body.classList.toggle("dragging", on);
+const modal = () => document.querySelector("dialog[open]");
 api.onDrag({
-  enter: () => dropZone(true),
+  enter: () => dropZone(!modal()),
   leave: () => dropZone(false),
   drop: (paths) => {
     dropZone(false);
-    load(api.openPaths(paths));
+    if (!modal()) load(api.openPaths(paths));
   },
 });
 
@@ -289,9 +308,10 @@ document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey)) return;
   if (e.key === "o") {
     e.preventDefault();
-    if (!state.busy) load(api.openDialog());
+    if (!state.busy && !modal()) load(api.openDialog());
   } else if (e.key === "f" && state.dumps.length) {
     e.preventDefault();
+    if (modal()) return;
     if (state.view !== "threads") show("threads");
     document.querySelector("#view input[type=search]")?.focus();
   }

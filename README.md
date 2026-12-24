@@ -23,6 +23,9 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 | Linux x86-64 | `Parked-vX.Y.Z.deb` | The package for Debian and Ubuntu. |
 | Linux x86-64 | `Parked-cli-vX.Y.Z-linux` | Writes a report from the command line. |
 
+The macOS files are built apart from the others, so they can be added to a release later, or be
+missing from it.
+
 The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later. The `.deb`
 also needs WebKitGTK 4.1.
 
@@ -71,10 +74,14 @@ application logs with dumps in the middle of other lines. A file can hold more t
 | Tab | Content |
 | --- | --- |
 | Diagnosis | Deadlocks, threads that hold others back, what to do about them, and the most common methods. |
-| Threads | Every thread with its stack, its locks, and the original text of the dump. |
-| Monitors | Who holds each lock, and the tree of threads waiting behind it. |
+| Threads | Every thread with its stack, its locks, and the original text of the dump. Threads that only wait for work are labelled IDLE, LISTEN, or KEEP-ALIVE. |
+| Monitors | Who holds each lock, and the tree of threads waiting behind it. Each thread in the tree shows how many wait for it, directly and in total. |
+| Pools | Thread pools with their idle, blocked, busy and other threads, and the requests in progress grouped by the class that handles them. Shown only when the dump has either. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |
-| Memory | Heap, native memory, and recent garbage collections. |
+| Dumps | One row per dump: runnable and total threads, heap, collections and lock contention. |
+| States | How many threads are in each state, with shares and the words the dump uses. |
+| CPU | The threads with the most CPU time since they started. |
+| Memory | Maximum and initial heap when set (`-Xmx`, `-Xms`), heap use, native memory, and recent garbage collections. After a Java heap `OutOfMemoryError`, the finding also gives the last failed allocation when an OpenJ9 javacore records one. |
 | JVM | Version, command line, and arguments. |
 
 The strip at the top counts threads by severity. Click a band to tear it off and see only
@@ -82,18 +89,57 @@ those threads.
 
 ![The strip with the Blocked band torn off, and the list below showing four blocked threads](docs/threads.png)
 
-Compare marks the threads that stay in the same place from one dump to the next.
+Compare marks the threads that stay in the same place from one dump to the next. It also
+works with one dump ticked. The time covered and the hang suspect filter are then left out.
 
 ![Two dumps side by side, with 13 threads that have not moved](docs/compare.png)
+
+Diagnosis names the current thread, the one that wrote the dump or crashed, and the inspector
+marks it. The JVM section lists the user limits (`ulimit`), the environment variables and the
+number of loaded classes, when the javacore has them. The app shows the variables as written,
+passwords included.
+
+Diagnosis also lists your stack patterns, with the number of threads that match each. The
+Threads tab gets a Pattern column when a pattern matches.
+
+For WebSphere Application Server, traditional and Liberty, Parked groups pool threads by name
+(`WebContainer : 3`, `Default Executor-thread-3`; any `name-thread-N` works too). A dump does
+not show a pool's maximum size, so Diagnosis only says when a request pool of four or more
+threads has no idle one. It also reports threads that wait in `FreePool` for a pooled
+connection. **Add WebSphere patterns** in Options adds three stack patterns.
 
 Everything happens on your computer, and the app makes no network requests. Be careful when
 you share a javacore, because it contains the environment variables of the process, and
 those may hold passwords.
 
+## Options
+
+**Options** sets the severity colours, the default folder for Open dumps, and your stack
+patterns. Parked saves them to `settings.json` in the app's configuration folder:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\io.github.backsofangels.parked` |
+| macOS | `~/Library/Application Support/io.github.backsofangels.parked` |
+| Linux | `~/.config/io.github.backsofangels.parked` |
+
+A pattern has a name, an optional description, and one or more frames, one per line. A
+frame can be copied from a dump, with or without the `at`. Matching is case-sensitive plain
+text. Each line must appear in a Java frame of the thread, in the order written, and other
+frames may come between them.
+
+If `settings.json` cannot be read, Parked uses the defaults and renames the file to
+`settings.json.bad`. The app tells you when this happens.
+
 ## Reports
 
 **Export report** saves the analysis as one HTML file that opens in any browser. It covers
-the dumps ticked in Compare.
+the dumps ticked in Compare. The report includes the user limits and the current thread. It
+keeps the default colours and does not show patterns.
+
+Passwords and tokens in the JVM arguments, command line and environment variables are written
+as `****`, matched by name and URL shape. A short password can stay visible where it is glued to a path or other
+text. Check the file before you forward it.
 
 To do the same from a script:
 
