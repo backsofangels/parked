@@ -435,9 +435,8 @@ function jvm(d) {
       h(
         "table.plain",
         null,
-        h("thead", null, h("tr", null, h("th", { scope: "col" }, "Name"), h("th", { scope: "col" }, "Value"))),
-        // A long value must not squeeze the names into a few letters a line.
-        h("tbody", null, d.env.map((v) => h("tr", null, h("td.value", { vars: { "white-space": "nowrap" } }, v.name), h("td.value", null, v.value)))),
+        h("thead", null, h("tr", null, h("th", { scope: "col", vars: { width: "30%" } }, "Name"), h("th", { scope: "col" }, "Value"))),
+        h("tbody", null, d.env.map((v) => h("tr", null, h("td.value", null, v.name), h("td.value", null, v.value)))),
       ),
     ],
   );

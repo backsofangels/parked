@@ -160,3 +160,11 @@ fn current_thread() {
     let findings = dump_core::analysis::analyze(&repeated).findings;
     assert_eq!(findings.iter().find(|f| f.title == "The JVM crashed").unwrap().threads, [0]);
 }
+
+#[test]
+fn the_view_for_the_app_has_the_environment() {
+    let mut session = dump_core::session::Session::default();
+    assert!(session.open(&[format!("{}/tests/fixtures/openj9-1.txt", env!("CARGO_MANIFEST_DIR"))]).is_empty());
+    let view = serde_json::to_value(session.dumps()).unwrap();
+    assert_eq!(view[0]["env"][0], serde_json::json!({ "name": "MSYSTEM", "value": "MINGW64" }));
+}

@@ -196,13 +196,20 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     memory(out, dump, analysis);
 
     if !dump.info.is_empty() || !dump.arguments.is_empty() || !dump.limits.is_empty() || !dump.env.is_empty() {
-        let mut secrets = Vec::new();
         // Every secret is collected before anything is written.
-        let arguments: Vec<String> = dump.arguments.iter().map(|a| mask::argument(a, &mut secrets)).collect();
-        let env: Vec<String> = dump.env.iter().map(|v| mask::variable(&v.name, &v.value, &mut secrets)).collect();
+        let mut secrets = Vec::new();
+        for a in &dump.arguments {
+            mask::jvm_argument(a, &mut secrets);
+        }
+        for v in &dump.env {
+            mask::variable(&v.name, &v.value, &mut secrets);
+        }
+        for (_, value) in &dump.info {
+            mask::line(value, &mut secrets);
+        }
         *out += "<h3>JVM</h3><dl>";
         for (name, value) in &dump.info {
-            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::line(value, &secrets)));
+            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::redact(value, &secrets, mask::line)));
         }
         *out += "</dl>";
         if !dump.limits.is_empty() {
@@ -212,11 +219,13 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
             }
             *out += "</tbody></table>";
         }
-        if !arguments.is_empty() {
-            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(arguments.len(), "JVM argument"), Text(mask::hide(&arguments.join("\n"), &secrets)));
+        if !dump.arguments.is_empty() {
+            let lines: Vec<String> = dump.arguments.iter().map(|a| mask::redact(a, &secrets, mask::jvm_argument)).collect();
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(lines.len(), "JVM argument"), Text(lines.join("\n")));
         }
-        if !env.is_empty() {
-            let lines: Vec<String> = dump.env.iter().zip(&env).map(|(v, value)| format!("{}={}", v.name, mask::hide(value, &secrets))).collect();
+        if !dump.env.is_empty() {
+            let shown = |v: &EnvVar| mask::redact(&v.value, &secrets, |value, s| mask::variable(&v.name, value, s));
+            let lines: Vec<String> = dump.env.iter().map(|v| format!("{}={}", v.name, shown(v))).collect();
             *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(lines.len(), "environment variable"), Text(lines.join("\n")));
         }
     }
