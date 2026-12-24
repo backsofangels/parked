@@ -1,10 +1,11 @@
 //! What a single dump means: severity of each thread, lock contention, findings.
 
 use crate::*;
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Severity of a thread, worst first. The same scale is used in every view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Deadlocked,
@@ -326,7 +327,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             } else {
                 "An abort can come from native code, from the JVM itself, or from a signal sent by another process. Check the error output of the process just before the time of this dump, and the native stack under \"Current thread\" in the javacore if there is one. Keep the core dump."
             };
-            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), advice, vec![]);
+            add(Level::Critical, None, "The JVM crashed".into(), cause.clone(), advice, dump.current_thread.into_iter().collect());
         }
     }
 

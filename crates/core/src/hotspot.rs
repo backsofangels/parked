@@ -171,7 +171,7 @@ fn thread_line(t: &mut Thread, line: &str) {
 }
 
 /// `java.lang.Thread.run(java.base@21/Thread.java:1583)` without the module.
-fn frame_text(frame: &str) -> String {
+pub(crate) fn frame_text(frame: &str) -> String {
     match frame.split_once('(') {
         Some((method, source)) => format!("{method}({}", source.rsplit('/').next().unwrap_or(source)),
         None => frame.to_string(),

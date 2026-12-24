@@ -79,11 +79,15 @@ pub fn compare(dumps: &[(&Dump, &Analysis)]) -> Comparison {
 
 fn thread_rows(dumps: &[(&Dump, &Analysis)]) -> Vec<ThreadRow> {
     let mut rows: Vec<ThreadRow> = Vec::new();
-    let mut by_key: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut by_key: HashMap<(&str, &str, usize), usize> = HashMap::new();
     for (d, (dump, analysis)) in dumps.iter().enumerate() {
+        // Anonymous native threads of a javacore share name and id.
+        let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
         for (i, t) in dump.threads.iter().enumerate() {
             // Names repeat and addresses are reused, so a thread needs both.
-            let r = *by_key.entry((&t.name, &t.id)).or_insert_with(|| {
+            let nth = seen.entry((&t.name, &t.id)).or_default();
+            *nth += 1;
+            let r = *by_key.entry((&t.name, &t.id, *nth)).or_insert_with(|| {
                 rows.push(ThreadRow { name: t.name.clone(), id: t.id.clone(), cells: vec![None; dumps.len()], suspect: None, cpu_delta_ms: None });
                 rows.len() - 1
             });

@@ -87,3 +87,58 @@ fn utf16_from_powershell_redirection() {
 fn a_file_without_dumps_is_an_error() {
     assert!(parse("a.log", "at noon we met\n\"quoted\" text\n").is_empty());
 }
+
+#[test]
+fn user_limits() {
+    let text = "0SECTION       TITLE subcomponent dump routine\n\
+        1CIUSERLIMITS  User Limits (in bytes except for NOFILE and NPROC)\n\
+        NULL           ------------------------------------------------------------------------\n\
+        NULL           type                            soft limit           hard limit\n\
+        2CIUSERLIMIT   RLIMIT_AS                        unlimited            unlimited\n\
+        2CIUSERLIMIT   RLIMIT_NOFILE                         1024                 4096\n\
+        2CIULIMITERR   RLIMIT_NPROC                   unavailable          unavailable\n\
+        3XMTHREADINFO      \"main\" J9VMThread:0x1, j9thread_t:0x2, java/lang/Thread:0x3, state:R, prio=5\n";
+    let d = parse("x", text).remove(0);
+    let rows: Vec<_> = d.limits.iter().map(|l| (l.name.as_str(), l.soft.as_str(), l.hard.as_str())).collect();
+    assert_eq!(rows, [("RLIMIT_AS", "unlimited", "unlimited"), ("RLIMIT_NOFILE", "1024", "4096")]);
+    assert!(d.info.iter().any(|(k, v)| k == "User limits" && v.starts_with("RLIMIT_NPROC")));
+    let windows = load("openj9-1.txt");
+    assert!(windows.limits.is_empty());
+    assert!(windows.info.contains(&("User limits".into(), "Not supported on this platform".into())));
+}
+
+#[test]
+fn loaded_classes_are_summed_per_dump() {
+    let classes = |d: &Dump| d.info.iter().filter(|i| i.0 == "Loaded classes").map(|i| i.1.clone()).collect::<Vec<_>>();
+    for name in ["openj9-1.txt", "openj9-2.txt"] {
+        assert_eq!(classes(&load(name)), ["624"], "{name}");
+    }
+    let one = |loaded: &str| format!("0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n{loaded}");
+    let line = "3CLNMBRLOADEDCL        Number of loaded classes 7\n3CLNMBRSHAREDCL        Number of shared classes 5\n";
+    let dumps = parse("x", &[one(line), one(line), one("")].concat());
+    assert_eq!(dumps.iter().map(classes).collect::<Vec<_>>(), [vec!["7".to_string()], vec!["7".to_string()], vec![]]);
+}
+
+#[test]
+fn current_thread() {
+    for name in ["openj9-1.txt", "openj9-2.txt"] {
+        let d = load(name);
+        assert_eq!(d.current_thread, Some(0), "{name}");
+        assert_eq!(d.threads[0].name, "main", "{name}");
+    }
+    assert_eq!(load("hotspot21-plain.txt").current_thread, None);
+
+    let thread = |name: &str, id: u8| format!("3XMTHREADINFO      \"{name}\" J9VMThread:0x{id}, state:R, prio=5\n");
+    let head = "0SECTION       TITLE subcomponent dump routine\n1TISIGINFO     Dump Event \"gpf\" (00002000) received\n1XMCURTHDINFO  Current thread\n";
+    let list = "1XMTHDINFO     Thread Details\n";
+    let frame = "4XESTACKTRACE                at a/B.c(B.java:1)\n";
+
+    let absent = parse("x", &format!("{head}{list}{}", thread("other", 1))).remove(0);
+    assert_eq!(absent.current_thread, None);
+
+    let repeated = parse("x", &format!("{head}{}{list}{}{}{frame}", thread("bad", 2), thread("other", 1), thread("bad", 2))).remove(0);
+    assert_eq!((repeated.current_thread, repeated.threads.len()), (Some(0), 2));
+    assert_eq!((repeated.threads[0].name.as_str(), repeated.threads[0].frames().count()), ("bad", 1));
+    let findings = dump_core::analysis::analyze(&repeated).findings;
+    assert_eq!(findings.iter().find(|f| f.title == "The JVM crashed").unwrap().threads, [0]);
+}

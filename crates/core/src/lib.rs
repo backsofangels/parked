@@ -7,6 +7,7 @@ mod javacore;
 mod mask;
 pub mod report;
 pub mod session;
+pub mod settings;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -181,6 +182,14 @@ pub struct GcEvent {
     pub text: String,
 }
 
+/// One `ulimit` row, as printed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Limit {
+    pub name: String,
+    pub soft: String,
+    pub hard: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Dump {
     /// File name, plus the position when the file holds several dumps.
@@ -196,6 +205,9 @@ pub struct Dump {
     /// Environment facts in dump order.
     pub info: Vec<(String, String)>,
     pub arguments: Vec<String>,
+    pub limits: Vec<Limit>,
+    /// The thread that wrote the dump, or that crashed. Index into `threads`.
+    pub current_thread: Option<usize>,
     pub threads: Vec<Thread>,
     pub heap: Option<Usage>,
     pub segments: Vec<Usage>,
@@ -220,6 +232,8 @@ impl Dump {
             cause: None,
             info: Vec::new(),
             arguments: Vec::new(),
+            limits: Vec::new(),
+            current_thread: None,
             threads: Vec::new(),
             heap: None,
             segments: Vec::new(),

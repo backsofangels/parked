@@ -211,3 +211,14 @@ fn compare_names_an_owner_missing_from_the_dump() {
     let c = compare(&[(&dump, &analysis)]);
     assert_eq!(c.monitors[0].cells[0].as_ref().unwrap().owner.as_deref(), Some("0x999900"));
 }
+
+#[test]
+fn one_dump_has_no_hang_suspects() {
+    for file in ["hotspot21-l-1.txt", "openj9-1.txt"] {
+        let (d, a) = load(file);
+        let c = compare(&[(&d, &a)]);
+        assert_eq!(c.threads.len(), d.threads.len(), "{file}");
+        assert!(c.threads.iter().all(|r| r.suspect.is_none() && r.cpu_delta_ms.is_none()), "{file}");
+        assert!(!c.monitors.is_empty(), "{file}");
+    }
+}

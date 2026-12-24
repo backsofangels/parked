@@ -21,6 +21,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let mut dumps: Vec<Dump> = Vec::new();
     let mut locks = Locks::default();
     let mut deadlock_open = false;
+    let mut classes: Option<u64> = None;
 
     for (n, line) in text.lines().enumerate() {
         let line = line.trim_end();
@@ -28,7 +29,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
         let rest = rest.trim();
         if tag == "0SECTION" && rest.starts_with("TITLE") {
             if let Some(dump) = dumps.last_mut() {
-                finish(dump, std::mem::take(&mut locks));
+                finish(dump, std::mem::take(&mut locks), classes.take());
             }
             dumps.push(Dump::new(Format::Javacore, path));
             continue;
@@ -47,6 +48,26 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             "1CIJAVAVERSION" => dump.jvm = rest.to_string(),
             "1CIUSERARGS" | "1CIENVVARS" | "1CIUSERLIMITS" | "1CISYSINFO" | "1CICPUINFO" | "1CIIGNOREDARGS" => {}
             "2CIUSERARG" => dump.arguments.push(rest.to_string()),
+            "2CIUSERLIMIT" => dump.limits.extend(limit(rest)),
+            // Why there are no limits, or why one of them is missing.
+            "2CIULIMITERR" => info(dump, "User limits", rest),
+            // One line per class loader.
+            "3CLNMBRLOADEDCL" => {
+                if let Some(n) = rest.rsplit(' ').next().and_then(|n| n.parse::<u64>().ok()) {
+                    classes = Some(classes.unwrap_or(0).saturating_add(n));
+                }
+            }
+            // The current thread comes first, between these two headings.
+            "1XMCURTHDINFO" => {
+                if dump.threads.is_empty() {
+                    dump.current_thread = Some(0);
+                }
+            }
+            "1XMTHDINFO" => {
+                if dump.threads.is_empty() {
+                    dump.current_thread = None;
+                }
+            }
             "2XHOSLEVEL" => info(dump, "Operating system", rest.split_once(": ").map_or(rest, |r| r.1)),
             "3XHNUMCPUS" => info(dump, "Processors", rest.split_once(": ").map_or(rest, |r| r.1)),
             "1CICMDLINE" => info(dump, "Command line", rest),
@@ -82,7 +103,7 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
         }
     }
     if let Some(dump) = dumps.last_mut() {
-        finish(dump, locks);
+        finish(dump, locks, classes);
     }
     dumps
 }
@@ -101,6 +122,13 @@ fn set<T>(target: Option<&mut T>, change: impl FnOnce(&mut T)) {
 
 fn heap(dump: &mut Dump) -> &mut Usage {
     dump.heap.get_or_insert(Usage { name: "Java heap".into(), total: 0, used: 0 })
+}
+
+/// `RLIMIT_NOFILE         1024  unlimited`
+fn limit(rest: &str) -> Option<Limit> {
+    let (rest, hard) = rest.rsplit_once(char::is_whitespace)?;
+    let (name, soft) = rest.trim_end().rsplit_once(char::is_whitespace)?;
+    Some(Limit { name: name.trim_end().to_string(), soft: soft.to_string(), hard: hard.to_string() })
 }
 
 /// `Total memory: 8388608 (0x800000)`, or bare hexadecimal in Java 5 and 6.
@@ -296,7 +324,10 @@ fn wait(rest: &str) -> Option<Wait> {
     Some(Wait { lock: object(lock), kind, owner })
 }
 
-fn finish(dump: &mut Dump, locks: Locks) {
+fn finish(dump: &mut Dump, locks: Locks, classes: Option<u64>) {
+    if let Some(n) = classes {
+        info(dump, "Loaded classes", &n.to_string());
+    }
     dump.shows_synchronizers = true;
     dump.jvm_deadlocks.retain(|c| !c.is_empty());
 
@@ -314,6 +345,7 @@ fn finish(dump: &mut Dump, locks: Locks) {
         }
     }
     dump.threads = threads;
+    dump.current_thread = dump.current_thread.filter(|i| *i < dump.threads.len());
     let ids = dump.by_id();
 
     for q in locks.queued {

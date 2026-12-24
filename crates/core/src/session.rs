@@ -2,6 +2,7 @@
 
 use crate::analysis::{Analysis, Severity, analyze};
 use crate::compare::{Comparison, compare};
+use crate::settings::{self, Settings};
 use crate::*;
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ struct Entry {
 pub struct Session {
     entries: Vec<Entry>,
     next: usize,
+    pub settings: Settings,
 }
 
 /// A thread without its stack: enough for lists with thousands of rows.
@@ -46,6 +48,10 @@ pub struct DumpView<'a> {
     cause: &'a Option<String>,
     info: &'a [(String, String)],
     arguments: &'a [String],
+    limits: &'a [Limit],
+    current_thread: Option<usize>,
+    /// Only the user's patterns that some thread matches.
+    patterns: Vec<PatternHit<'a>>,
     heap: &'a Option<Usage>,
     segments: &'a [Usage],
     native_memory: &'a [MemoryNode],
@@ -53,6 +59,13 @@ pub struct DumpView<'a> {
     shows_synchronizers: bool,
     threads: Vec<ThreadRow<'a>>,
     analysis: &'a Analysis,
+}
+
+#[derive(Serialize)]
+pub struct PatternHit<'a> {
+    name: &'a str,
+    description: &'a str,
+    threads: Vec<usize>,
 }
 
 #[derive(Serialize)]
@@ -113,7 +126,18 @@ impl Session {
     }
 
     pub fn dumps(&self) -> Vec<DumpView<'_>> {
-        self.entries.iter().map(view).collect()
+        // Matched here and not in `analyze`, so that new settings apply to open dumps.
+        let patterns: Vec<_> = self.settings.patterns.iter().map(|p| (p, p.lines())).collect();
+        self.entries
+            .iter()
+            .map(|e| {
+                let hits = patterns.iter().filter_map(|(p, lines)| {
+                    let threads: Vec<usize> = e.dump.threads.iter().enumerate().filter(|(_, t)| settings::matches(lines, t)).map(|(i, _)| i).collect();
+                    (!threads.is_empty()).then(|| PatternHit { name: &p.name, description: &p.description, threads })
+                });
+                view(e, hits.collect())
+            })
+            .collect()
     }
 
     /// Dumps and analyses in time order; every open dump when `ids` is empty.
@@ -148,7 +172,7 @@ impl Session {
     }
 }
 
-fn view(e: &Entry) -> DumpView<'_> {
+fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
     let d = &e.dump;
     let threads = d.threads.iter().zip(&e.analysis.severity).map(|(t, severity)| ThreadRow {
         name: &t.name,
@@ -173,6 +197,9 @@ fn view(e: &Entry) -> DumpView<'_> {
         cause: &d.cause,
         info: &d.info,
         arguments: &d.arguments,
+        limits: &d.limits,
+        current_thread: d.current_thread,
+        patterns,
         heap: &d.heap,
         segments: &d.segments,
         native_memory: &d.native_memory,
@@ -201,6 +228,18 @@ mod tests {
         assert_eq!(s.dumps().len(), 2, "opening a file twice changes nothing");
         s.close(1);
         assert_eq!(s.dumps().len(), 1);
+    }
+
+    #[test]
+    fn new_patterns_apply_to_open_dumps() {
+        let mut s = Session::default();
+        s.open(&[fixture("openj9-1.txt")]);
+        assert!(s.dumps()[0].patterns.is_empty());
+        let pattern = |name: &str, frames: &str| settings::Pattern { name: name.into(), frames: frames.into(), ..Default::default() };
+        s.settings.patterns = vec![pattern("juc", "DeadlockDemo.nestedJuc"), pattern("none", "no.such.Frame")];
+        let dumps = s.dumps();
+        assert_eq!(dumps[0].patterns.len(), 1);
+        assert_eq!((dumps[0].patterns[0].name, dumps[0].patterns[0].threads.len()), ("juc", 2));
     }
 
     #[test]

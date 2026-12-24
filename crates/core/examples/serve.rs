@@ -2,29 +2,33 @@
 //! `cargo run --example serve -- <dump files>`, then open http://127.0.0.1:4173 (or PORT)
 
 use dump_core::session::Session;
+use dump_core::settings::Settings;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 
 const BRIDGE: &str = "<script>window.__TAURI__ = {
-  core: { invoke: (command, args) => fetch('/invoke/' + command, { method: 'POST', body: JSON.stringify(args ?? {}) }).then((r) => r.json()) },
+  core: { invoke: (command, args) => fetch('/invoke/' + command, { method: 'POST', body: JSON.stringify(args ?? {}) }).then(async (r) => { const v = await r.json(); if (!r.ok) throw v; return v }) },
   event: { listen: () => {} },
 }</script>";
 
-fn invoke(session: &mut Session, files: &[String], command: &str, args: Value) -> Value {
+fn invoke(session: &mut Session, files: &[String], command: &str, args: Value) -> Result<Value, String> {
     let id = args["id"].as_u64().unwrap_or(0) as usize;
-    match command {
+    Ok(match command {
         "thread" => json!(session.thread(id, args["index"].as_u64().unwrap_or(0) as usize)),
         "search" => json!(session.search(id, args["query"].as_str().unwrap_or(""))),
         "compare" => json!(session.compare(&serde_json::from_value::<Vec<usize>>(args["ids"].clone()).unwrap_or_default())),
-        "export_report" => Value::Null,
+        "export_report" | "pick_folder" => Value::Null,
         _ => {
             if command == "close_dump" {
                 session.close(id);
             }
+            if command == "save_settings" {
+                session.settings = serde_json::from_value::<Settings>(args["settings"].clone()).map_err(|e| e.to_string())?.checked()?;
+            }
             let failures = if command == "startup" { session.open(files) } else { vec![] };
-            json!({ "dumps": session.dumps(), "failures": failures })
+            json!({ "settings": &session.settings, "dumps": session.dumps(), "failures": failures })
         }
-    }
+    })
 }
 
 fn main() {
@@ -42,9 +46,13 @@ fn main() {
             continue;
         }
         let path = request.split(' ').nth(1).unwrap_or("/").split('?').next().unwrap_or("/");
-        let (kind, content) = if let Some(command) = path.strip_prefix("/invoke/") {
+        let (status, kind, content) = if let Some(command) = path.strip_prefix("/invoke/") {
             let args = serde_json::from_slice(&body).unwrap_or_default();
-            ("application/json", invoke(&mut session, &files, command, args).to_string().into_bytes())
+            let (status, value) = match invoke(&mut session, &files, command, args) {
+                Ok(value) => ("200 OK", value),
+                Err(message) => ("400 Bad Request", json!(message)),
+            };
+            (status, "application/json", value.to_string().into_bytes())
         } else {
             let file = if path == "/" { "/index.html" } else { path };
             let kind = match file.rsplit('.').next() {
@@ -57,9 +65,9 @@ fn main() {
             if kind == "text/html" {
                 content = String::from_utf8_lossy(&content).replace("<script", &format!("{BRIDGE}<script")).into_bytes();
             }
-            (kind, content)
+            ("200 OK", kind, content)
         };
-        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", content.len());
+        let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", content.len());
         let _ = stream.write_all(&content);
     }
 }
