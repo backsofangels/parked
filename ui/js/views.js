@@ -170,8 +170,10 @@ function threads(d) {
     const found = new Map(); // thread index to the patterns it matches, by name
     matched.forEach((p, i) => p.threads.forEach((t) => found.set(t, [...(found.get(t) ?? []), i])));
     const patternText = (t) => (found.get(t.index) ?? []).map((i) => matched[i].name).join(", ");
-    // Another dump may have no matches, and so no column to sort by.
-    const sort = state.sort && (state.sort.key !== "pattern" || matched.length) ? state.sort : { key: "severity" };
+    const labelled = now.threads.some((t) => t.label);
+    // Another dump may have no matches or labels, and so no column to sort by.
+    const gone = { pattern: !matched.length, label: !labelled };
+    const sort = state.sort && !gone[state.sort.key] ? state.sort : { key: "severity" };
     const el = table({
       label: "Threads",
       rows,
@@ -184,12 +186,14 @@ function threads(d) {
         { key: "severity", label: "Severity", width: "116px", cell: (t) => tag(t.severity), value: (t) => rank[t.severity] },
         { key: "name", label: "Thread", width: matched.length ? "24%" : "29%", cell: (t) => cut(t.name), value: (t) => t.name },
         { key: "top", label: "Top frame", cell: (t) => frame(t.top), value: (t) => shortMethod(t.top) },
+        labelled && { key: "label", label: "Label", width: "104px", cell: (t) => t.label && h("span.state-label", null, t.label), value: (t) => ["IDLE", "KEEP-ALIVE", "LISTEN", null].indexOf(t.label) },
         matched.length > 0 && { key: "pattern", label: "Pattern", width: "16%", cell: (t) => h("span", { title: patternText(t) }, patternText(t)), value: (t) => found.get(t.index)?.[0] ?? matched.length },
         { key: "wait", label: "Waits for", width: matched.length ? "14%" : "16%", cell: (t) => (t.severity === "waiting" ? waitText(now, t) : cut(waitText(now, t))), value: (t) => waitText(now, t) },
         { key: "cpu", label: "CPU time", width: "86px", numeric: true, cell: (t) => (t.cpu_ms === null ? "" : h("span.value", null, duration(t.cpu_ms))), value: (t) => t.cpu_ms ?? -1 },
       ].filter(Boolean),
     });
     el.classList.toggle("matched", matched.length > 0);
+    el.classList.toggle("labelled", labelled);
     fill(holder, el);
     el.scrollTop = scroll;
     el.scrollLeft = scrollSide;
@@ -220,18 +224,22 @@ function monitors(d) {
   const held = new Map();
   for (const m of contended) if (m.owner.kind === "thread") held.set(m.owner.value, [...(held.get(m.owner.value) ?? []), m]);
 
+  const behind = (t) => {
+    const { waiters, waiters_total } = d.threads[t];
+    return h("span.behind", null, waiters ? `${plural(waiters, "direct waiter")}, ${waiters_total.toLocaleString("en")} in total` : "no waiters");
+  };
   const waiter = (t, path) => {
     const loop = path.includes(t);
     const next = loop ? [] : (held.get(t) ?? []);
     return h(
       "li",
       null,
-      h("div.leaf", null, tag(d.threads[t].severity), threadButton(t), loop && h("span.loop", null, icon("back"), "back to the start of the circle")),
+      h("div.leaf", null, tag(d.threads[t].severity), threadButton(t), behind(t), loop && h("span.loop", null, icon("back"), "back to the start of the circle")),
       next.length > 0 && h("ul", null, next.flatMap((m) => m.blocked).map((b) => waiter(b, [...path, t]))),
     );
   };
   const owner = (m) =>
-    m.owner.kind === "thread" ? ["held by ", threadButton(m.owner.value)] : m.owner.kind === "unowned" ? "not held" : m.owner.kind === "missing" ? `held by ${m.owner.value}` : "owner not shown";
+    m.owner.kind === "thread" ? ["held by ", threadButton(m.owner.value), " (", behind(m.owner.value), ")"] : m.owner.kind === "unowned" ? "not held" : m.owner.kind === "missing" ? `held by ${m.owner.value}` : "owner not shown";
 
   return h(
     "div.page",

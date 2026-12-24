@@ -1,6 +1,6 @@
 //! The set of open dumps, in time order, and the answers the interface asks for.
 
-use crate::analysis::{Analysis, Severity, analyze};
+use crate::analysis::{Analysis, Severity, analyze, label, waiter_counts};
 use crate::compare::{Comparison, compare};
 use crate::settings::{self, Settings};
 use crate::*;
@@ -35,6 +35,12 @@ pub struct ThreadRow<'a> {
     top: Option<&'a str>,
     waiting: Option<&'a Wait>,
     holds: usize,
+    /// Set when the thread only waits for work.
+    label: Option<&'static str>,
+    /// Threads blocked on the locks this one holds, as the monitor tree shows them.
+    waiters: usize,
+    /// The same, directly or through other locks.
+    waiters_total: usize,
 }
 
 #[derive(Serialize)]
@@ -181,7 +187,14 @@ impl Session {
 
 fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
     let d = &e.dump;
-    let threads = d.threads.iter().zip(&e.analysis.severity).map(|(t, severity)| ThreadRow {
+    let mut waits_for = vec![None; d.threads.len()];
+    for m in &e.analysis.monitors {
+        if let Some(owner) = m.owner.thread() {
+            m.blocked.iter().for_each(|i| waits_for[*i] = Some(owner));
+        }
+    }
+    let rows = d.threads.iter().zip(&e.analysis.severity).zip(waiter_counts(&waits_for));
+    let threads = rows.map(|((t, severity), (waiters, waiters_total))| ThreadRow {
         name: &t.name,
         severity: *severity,
         state: t.state,
@@ -193,6 +206,9 @@ fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
         top: t.top_method(),
         waiting: t.waiting.as_ref(),
         holds: t.holds.len(),
+        label: label(t, *severity),
+        waiters,
+        waiters_total,
     });
     DumpView {
         id: e.id,
@@ -251,6 +267,25 @@ mod tests {
         assert!(view[0]["initial_heap"].is_null());
         assert_eq!(view[0]["soft_max_heap"], 512);
         assert_eq!(view[0]["failed_allocation"], serde_json::json!({ "bytes": 16, "space": "Flat", "class": null }));
+    }
+
+    #[test]
+    fn labels_and_waiter_counts_reach_the_interface() {
+        let mut s = Session::default();
+        s.open(&[fixture("hotspot21-l-1.txt")]);
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        let threads = view[0]["threads"].as_array().unwrap();
+        let row = |name: &str| threads.iter().find(|t| t["name"] == name).unwrap();
+        for name in ["Reference Handler", "Finalizer", "Common-Cleaner", "Thread-0"] {
+            assert_eq!(row(name)["label"], "IDLE", "{name}");
+        }
+        for name in ["main", "mailbox-consumer", "juc-a", "order-writer"] {
+            assert!(row(name)["label"].is_null(), "{name}");
+        }
+        // The two deadlocked writers wait for each other; three readers queue on one of them.
+        let counts = |name: &str| (row(name)["waiters"].as_u64().unwrap(), row(name)["waiters_total"].as_u64().unwrap());
+        assert_eq!((counts("order-writer"), counts("stock-writer")), ((4, 4), (1, 4)));
+        assert_eq!(row("main")["waiters_total"], 0);
     }
 
     #[test]
