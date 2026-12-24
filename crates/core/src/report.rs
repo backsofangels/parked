@@ -193,13 +193,15 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     memory(out, dump, analysis);
 
     if !dump.info.is_empty() || !dump.arguments.is_empty() {
+        let mut secrets = Vec::new();
+        let arguments: Vec<String> = dump.arguments.iter().map(|a| mask::argument(a, &mut secrets)).collect();
         *out += "<h3>JVM</h3><dl>";
         for (name, value) in &dump.info {
-            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(value));
+            *out += &format!("<dt>{}</dt><dd class=\"value\">{}</dd>", Text(name), Text(mask::line(value, &secrets)));
         }
         *out += "</dl>";
-        if !dump.arguments.is_empty() {
-            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(dump.arguments.len(), "JVM argument"), Text(dump.arguments.join("\n")));
+        if !arguments.is_empty() {
+            *out += &format!("<details><summary>{}</summary><pre>{}</pre></details>", count(arguments.len(), "JVM argument"), Text(arguments.join("\n")));
         }
     }
 

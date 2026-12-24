@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod compare;
 mod hotspot;
 mod javacore;
+mod mask;
 pub mod report;
 pub mod session;
 
