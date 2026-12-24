@@ -1,6 +1,7 @@
 //! What a single dump means: severity of each thread, lock contention, findings.
 
 use crate::report::bytes;
+use crate::server::{self, Pool, Request};
 use crate::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -84,6 +85,10 @@ pub struct Analysis {
     pub stacks: Vec<Group>,
     pub findings: Vec<Finding>,
     pub gc: Option<GcRate>,
+    /// Largest first.
+    pub pools: Vec<Pool>,
+    /// Most threads first.
+    pub requests: Vec<Request>,
 }
 
 pub fn analyze(dump: &Dump) -> Analysis {
@@ -91,7 +96,10 @@ pub fn analyze(dump: &Dump) -> Analysis {
     let severity = severities(dump, &deadlocks);
     let monitors = monitors(dump);
     let gc = gc_rate(dump.gc_events.iter().rev());
-    let findings = findings(dump, &deadlocks, &monitors);
+    let pools = server::pools(dump, &severity);
+    let mut findings = findings(dump, &deadlocks, &monitors);
+    findings.extend(server::findings(dump, &severity, &pools));
+    findings.sort_by_key(|f| f.level);
     Analysis {
         methods: groups(dump, 1, |t| t.top_method().map(str::to_string)),
         stacks: groups(dump, 2, |t| {
@@ -103,6 +111,8 @@ pub fn analyze(dump: &Dump) -> Analysis {
         monitors,
         findings,
         gc,
+        requests: server::requests(dump),
+        pools,
     }
 }
 
@@ -244,7 +254,9 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
     // `com.ibm.` counts as product code here: it also holds database and messaging clients.
     let under_select = |f: &&&str| !(is_jdk(f) && !f.starts_with("com.ibm.") || f.starts_with("io.netty.channel.epoll.Native.") || f.starts_with("io.netty.channel.nio.SelectedSelectionKeySetSelector."));
     let listens = selector && frames.iter().find(under_select).is_none_or(|f| loops.iter().any(|l| f.starts_with(l)));
-    if listens || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
+    // The event loop of WebSphere's native asynchronous I/O.
+    let aio = top.starts_with("com.ibm.io.async.AsyncLibrary.") && frames.iter().any(|f| f.ends_with(".runEventProcessingLoop"));
+    if listens || aio || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
         return Some("LISTEN");
     }
 
@@ -274,8 +286,8 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
         || matches!(waiter, "java.util.concurrent.ForkJoinPool.awaitWork" | "java.util.TimerThread.mainLoop" | "jdk.internal.ref.CleanerImpl.run" | "java.lang.ref.Finalizer$FinalizerThread.run")
         // The reference handler of Java 8 and older.
         || at > 0 && (waiter.starts_with("java.lang.ref.Reference.") || waiter.starts_with("java.lang.ref.Reference$"))
-        // The WebSphere thread pool.
-        || at > 0 && waiter.starts_with("com.ibm.ws.util.BoundedBuffer") && frames[at..].iter().take(3).any(|f| f.ends_with(".BoundedBuffer.take") || f.ends_with(".BoundedBuffer.poll"));
+        // The thread pools of WebSphere, traditional and Liberty.
+        || at > 0 && ["com.ibm.ws.util.BoundedBuffer", "com.ibm.ws.threading.internal.BoundedBuffer"].iter().any(|b| waiter.starts_with(b)) && frames[at..].iter().take(3).any(|f| f.ends_with(".BoundedBuffer.take") || f.ends_with(".BoundedBuffer.poll"));
     idle.then_some("IDLE")
 }
 
@@ -513,7 +525,6 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let advice = "Judge these threads by their stack, not by their state. Take several javacores a few seconds apart to see which threads move.";
         add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), advice, vec![]);
     }
-    found.sort_by_key(|f| f.level);
     found
 }
 
@@ -632,6 +643,24 @@ mod tests {
         for frames in cases {
             assert_eq!(labelled(frames, Severity::Waiting), None, "{frames:?}");
         }
+    }
+
+    #[test]
+    fn labels_idle_websphere_workers() {
+        let traditional: &[&str] = &["java.lang.Object.wait", "com.ibm.ws.util.BoundedBuffer.waitGet_", "com.ibm.ws.util.BoundedBuffer.take", "com.ibm.ws.util.ThreadPool.getTask", "com.ibm.ws.util.ThreadPool$Worker.run"];
+        let liberty: &[&str] = &["sun.misc.Unsafe.park", "java.util.concurrent.locks.LockSupport.park", "com.ibm.ws.threading.internal.BoundedBuffer$GetQueueLock.await", "com.ibm.ws.threading.internal.BoundedBuffer.waitGet_", "com.ibm.ws.threading.internal.BoundedBuffer.take", "java.util.concurrent.ThreadPoolExecutor.getTask", "java.util.concurrent.ThreadPoolExecutor.runWorker"];
+        for frames in [traditional, liberty] {
+            assert_eq!(labelled(frames, Severity::Waiting), Some("IDLE"), "{frames:?}");
+        }
+        assert_eq!(labelled(&["java.lang.Object.wait", "com.ibm.ws.threading.internal.BoundedBuffer.put", "app.Main.run"], Severity::Waiting), None);
+    }
+
+    #[test]
+    fn labels_the_websphere_event_loop() {
+        let top = "com.ibm.io.async.AsyncLibrary.aio_getioev2";
+        let frames = [top, "com.ibm.io.async.ResultHandler.runEventProcessingLoop", "com.ibm.io.async.ResultHandler$2.run"];
+        assert_eq!(labelled(&frames, Severity::Runnable), Some("LISTEN"));
+        assert_eq!(labelled(&[top, "app.Main.run"], Severity::Runnable), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod hotspot;
 mod javacore;
 mod mask;
 pub mod report;
+pub mod server;
 pub mod session;
 pub mod settings;
 

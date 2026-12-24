@@ -380,7 +380,7 @@ summary { width: fit-content; color: var(--pen); font-weight: 600; cursor: point
 @media (max-width: 1240px) {
   body { grid-template-columns: 208px minmax(0, 1fr); }
   #tabs { gap: 2px; padding: 0 12px; }
-  #tabs button { padding: 0 8px; }
+  #tabs button { padding: 0 6px; }
   #work { grid-template-columns: minmax(0, 1fr) 380px; }
   .band { min-width: 108px; padding: 0 12px; }
 }

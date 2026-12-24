@@ -1,6 +1,6 @@
 import * as api from "./api.js";
 import { apply, render, state } from "./app.js";
-import { SEVERITIES, fill, h, icon, paint } from "./dom.js";
+import { SEVERITIES, fill, h, icon, paint, plural } from "./dom.js";
 
 let defaults;
 /** The colours of app.css, read before the first override. */
@@ -14,6 +14,13 @@ export function applyColours(colours) {
   defaults ??= readDefaults();
   for (const [s] of SEVERITIES) paint(document.documentElement, s, colours[s], defaults[s]);
 }
+
+/** Only frames confirmed to exist in WebSphere. Top frame first. */
+const WEBSPHERE = [
+  { name: "WebSphere: connection pool", description: "In the connection pool, waiting for a connection or creating one", frames: "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection" },
+  { name: "WebSphere: idle worker", description: "Traditional pool thread waiting for work", frames: "com.ibm.ws.util.ThreadPool.getTask" },
+  { name: "WebSphere: servlet request", description: "Running a servlet", frames: "com.ibm.ws.webcontainer.servlet.ServletWrapper.service" },
+];
 
 const HINT = 'Case-sensitive plain text. Each line must appear in a Java frame, in order from the top; other frames may come between. A leading "at " is ignored, "/" matches ".", and native frames are not matched.';
 
@@ -59,6 +66,16 @@ export function openOptions() {
   const list = h("div");
   const none = h("p.hint", null, "No patterns yet.");
   const add = h("button", { type: "button", onclick: () => (list.append(patternRow({ name: "", description: "", frames: "" })), number(), list.lastChild.querySelector("input").focus()) }, "Add pattern");
+  const added = h("p.hint", { role: "status" });
+  const websphere = h("button", { type: "button", onclick: addWebsphere }, "Add WebSphere patterns");
+  function addWebsphere() {
+    const names = new Set([...list.querySelectorAll('[name="name"]')].map((i) => i.value.trim()));
+    const rows = WEBSPHERE.filter((p) => !names.has(p.name)).map(patternRow);
+    list.append(...rows);
+    number();
+    added.textContent = rows.length ? `${plural(rows.length, "pattern")} added. Save to keep them.` : "These patterns are already in the list.";
+    rows[0]?.querySelector("input").focus();
+  }
   function number() {
     none.hidden = list.children.length > 0;
     [...list.children].forEach((row, i) => {
@@ -116,7 +133,7 @@ export function openOptions() {
     null,
     h("section", null, h("h3", null, "Severity colours"), h("p.hint", null, "Text turns white or black to stay readable."), colours),
     h("section", null, h("h3", null, "Default folder"), h("p.hint", null, "Where Open dumps starts."), path, h("div.actions", null, choose, clear)),
-    h("section", null, h("h3", null, "Stack patterns"), h("p.hint", { id: "frames-hint" }, HINT), none, list, add),
+    h("section", null, h("h3", null, "Stack patterns"), h("p.hint", { id: "frames-hint" }, HINT), none, list, h("div.actions", null, add, websphere), added),
   );
   const cancel = h("button", { type: "button", onclick: () => dialog.close() }, "Cancel");
   const save = h("button", { type: "submit" }, "Save");

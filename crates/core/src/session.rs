@@ -260,6 +260,16 @@ mod tests {
     }
 
     #[test]
+    fn pools_and_requests_reach_the_interface() {
+        let thread = |n| format!("\"WebContainer : {n}\" #{n} prio=5 tid=0x{n} nid=0x1 runnable\n   java.lang.Thread.State: RUNNABLE\n\tat app.Dao.load(Dao.java:1)\n\tat app.Shop.doGet(Shop.java:1)\n\tat javax.servlet.http.HttpServlet.service(HttpServlet.java:1)\n\n");
+        let mut s = Session::default();
+        assert!(s.add("x", &format!("Full thread dump X (1):\n\n{}{}", thread(1), thread(2))));
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        assert_eq!(view[0]["analysis"]["pools"], serde_json::json!([{ "name": "WebContainer", "total": 2, "idle": 0, "blocked": 0, "other": 0, "busy": 2, "threads": [0, 1] }]));
+        assert_eq!(view[0]["analysis"]["requests"], serde_json::json!([{ "label": "app.Shop", "is_method": false, "app": "app.Dao.load", "app_threads": 2, "threads": [0, 1] }]));
+    }
+
+    #[test]
     fn heap_sizes_and_failed_allocation_reach_the_interface() {
         let mut s = Session::default();
         assert!(s.add("x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n2CIUSERARG               -Xsoftmx512\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n"));

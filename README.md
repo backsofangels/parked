@@ -73,6 +73,7 @@ application logs with dumps in the middle of other lines. A file can hold more t
 | Diagnosis | Deadlocks, threads that hold others back, what to do about them, and the most common methods. |
 | Threads | Every thread with its stack, its locks, and the original text of the dump. Threads that only wait for work are labelled IDLE, LISTEN, or KEEP-ALIVE. |
 | Monitors | Who holds each lock, and the tree of threads waiting behind it. Each thread in the tree shows how many wait for it, directly and in total. |
+| Pools | Thread pools with their idle, blocked, busy and other threads, and the requests in progress grouped by the class that handles them. Shown only when the dump has either. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |
 | Dumps | One row per dump: runnable and total threads, heap, collections and lock contention. |
 | States | How many threads are in each state, with shares and the words the dump uses. |
@@ -97,6 +98,12 @@ passwords included.
 
 Diagnosis also lists your stack patterns, with the number of threads that match each. The
 Threads tab gets a Pattern column when a pattern matches.
+
+For WebSphere Application Server, traditional and Liberty, Parked groups pool threads by name
+(`WebContainer : 3`, `Default Executor-thread-3`; any `name-thread-N` works too). A dump does
+not show a pool's maximum size, so Diagnosis only says when a request pool of four or more
+threads has no idle one. It also reports threads that wait in `FreePool` for a pooled
+connection. **Add WebSphere patterns** in Options adds three stack patterns.
 
 Everything happens on your computer, and the app makes no network requests. Be careful when
 you share a javacore, because it contains the environment variables of the process, and
