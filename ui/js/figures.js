@@ -38,7 +38,7 @@ export function dumpList() {
         h("button.thread", { "data-key": `open-${d.id}`, "aria-label": `${days && d.time ? `${d.time.slice(0, 10)} ` : ""}${clock(d)}, ${d.label}`, "aria-current": d.id === state.current && "true", title: d.path }, clock(d)),
         h("small", null, days && d.time ? `${d.time.slice(0, 10)}, ${d.label}` : d.label),
       ),
-      h("td.numeric", null, h("span.value", null, `${counts(d).runnable.toLocaleString("en")} / ${d.threads.length.toLocaleString("en")}`)),
+      h("td.numeric", null, h("span.value", null, `${counts(d).runnable.toLocaleString("en")}/${d.threads.length.toLocaleString("en")}`)),
       h("td", null, heap()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.collections.toLocaleString("en")), h("small", null, rate(gc.collections)), gc.seconds >= 1 && h("small", null, `in ${duration(gc.seconds * 1000)}`)] : missing()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.allocation_failures.toLocaleString("en")), h("small", null, rate(gc.allocation_failures))] : missing()),

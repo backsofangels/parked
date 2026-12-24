@@ -257,6 +257,7 @@ th { color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; }
 .figures th.numeric { white-space: normal; }
 .figures :is(th, td) { padding-right: 12px; }
 .dumps small, :is(.dumps, .states) button.thread { white-space: nowrap; }
+.dumps :is(th, td) { padding-right: 6px; } /* fits 900px with thousands of threads */
 .dumps td:first-child small { min-width: 120px; white-space: normal; overflow-wrap: anywhere; }
 .dumps :is(.value, .none) { white-space: nowrap; }
 .figures :is(th, td):first-child { padding-left: 8px; }
@@ -269,7 +270,7 @@ th { color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; }
 .figures .none { color: var(--muted); font-size: 14px; }
 .figures .meter { margin-top: 5px; }
 .figures .bars { gap: 2px; margin-top: 3px; }
-.figures .bars i { min-width: 3px; }
+.figures .bars i { min-width: 3px; outline: 1px solid var(--control-line); outline-offset: -1px; } /* or a white severity colour vanishes */
 .figures .bars i:last-child { border-radius: 0 4px 4px 0; }
 .states th:nth-child(4) { width: 40%; }
 .split { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 5px; font-size: 13px; }
