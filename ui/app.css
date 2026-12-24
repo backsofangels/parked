@@ -256,7 +256,7 @@ th { color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; }
 .figures td { overflow-wrap: normal; } /* or a narrow window breaks words into letters */
 .figures th.numeric { white-space: normal; }
 .figures :is(th, td) { padding-right: 12px; }
-.dumps small, :is(.dumps, .states) button.thread { white-space: nowrap; }
+:is(.dumps, .states) button.thread { white-space: nowrap; }
 .dumps :is(th, td) { padding-right: 6px; } /* fits 900px with thousands of threads */
 .dumps td:first-child small { min-width: 120px; white-space: normal; overflow-wrap: anywhere; }
 .dumps :is(.value, .none) { white-space: nowrap; }
