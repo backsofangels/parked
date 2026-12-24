@@ -4,7 +4,7 @@
 
 ### Find the stuck threads, and who is holding them back.
 
-A desktop thread dump analyzer for the JVM, written in Rust. A successor to IBM's TMDA.
+A desktop thread dump analyzer for the JVM, written in Rust. An open-source alternative to IBM's TMDA.
 
 [![CI](https://github.com/backsofangels/parked/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/backsofangels/parked?color=1b4591)](https://github.com/backsofangels/parked/releases/latest)
@@ -24,8 +24,8 @@ A desktop thread dump analyzer for the JVM, written in Rust. A successor to IBM'
 ---
 
 Parked reads Java thread dumps and tells you which threads are stuck and who is holding
-them back. It is a desktop app for Windows, macOS, and Linux, made to replace IBM Thread and
-Monitor Dump Analyzer for Java (TMDA).
+them back. It is a desktop app for Windows, macOS, and Linux, an open-source alternative to IBM Thread
+and Monitor Dump Analyzer for Java (TMDA).
 
 ## ✨ Highlights
 
@@ -234,3 +234,6 @@ The interface uses the Atkinson Hyperlegible fonts, under the SIL Open Font Lice
 ## ⚖️ License
 
 Apache License 2.0, see [LICENSE](LICENSE). The fonts keep their own license.
+
+Parked is not affiliated with or endorsed by IBM. IBM and WebSphere are trademarks of
+International Business Machines Corporation.
