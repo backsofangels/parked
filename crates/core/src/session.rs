@@ -56,6 +56,7 @@ pub struct DumpView<'a> {
     heap: &'a Option<Usage>,
     max_heap: Option<u64>,
     initial_heap: Option<u64>,
+    soft_max_heap: Option<u64>,
     failed_allocation: &'a Option<FailedAllocation>,
     segments: &'a [Usage],
     native_memory: &'a [MemoryNode],
@@ -210,6 +211,7 @@ fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
         heap: &d.heap,
         max_heap: d.max_heap,
         initial_heap: d.initial_heap,
+        soft_max_heap: d.soft_max_heap,
         failed_allocation: &d.failed_allocation,
         segments: &d.segments,
         native_memory: &d.native_memory,
@@ -243,10 +245,11 @@ mod tests {
     #[test]
     fn heap_sizes_and_failed_allocation_reach_the_interface() {
         let mut s = Session::default();
-        assert!(s.add("x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n"));
+        assert!(s.add("x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n2CIUSERARG               -Xsoftmx512\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n"));
         let view = serde_json::to_value(s.dumps()).unwrap();
         assert_eq!(view[0]["max_heap"], 1024);
         assert!(view[0]["initial_heap"].is_null());
+        assert_eq!(view[0]["soft_max_heap"], 512);
         assert_eq!(view[0]["failed_allocation"], serde_json::json!({ "bytes": 16, "space": "Flat", "class": null }));
     }
 

@@ -322,7 +322,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     if let Some(cause) = &dump.cause {
         if cause.contains("OutOfMemoryError") {
             let mut detail = cause.clone();
-            if let Some(failed) = &dump.failed_allocation {
+            if let Some(failed) = dump.failed_allocation.as_ref().filter(|_| is_heap_exhaustion(cause)) {
                 let of = failed.class.as_ref().map_or(String::new(), |c| format!(" for class {c}"));
                 detail += &format!(". Last failed allocation in the trace history: {}{of} from memory space '{}'.", bytes(failed.bytes), failed.space);
             }
@@ -373,13 +373,15 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     let heap_ran_out = dump.cause.as_ref().is_some_and(|c| c.contains("OutOfMemoryError") && is_heap_exhaustion(c));
     if let Some(heap) = dump.heap.as_ref().filter(|_| !heap_ran_out) {
         // The committed size stands in when the dump does not give the maximum.
-        let limit = dump.max_heap.unwrap_or(heap.total);
+        let soft = dump.soft_max_heap.filter(|soft| dump.max_heap.is_none_or(|max| *soft < max));
+        let known = soft.map(|n| ("soft maximum heap (-Xsoftmx)", n)).or(dump.max_heap.map(|n| ("maximum heap (-Xmx)", n)));
+        let limit = known.map_or(heap.total, |k| k.1);
         if limit > 0 && u128::from(heap.used) * 10 >= u128::from(limit) * 9 {
             let title = format!("Java heap is {}% full", percent(heap.used, limit));
-            let (detail, advice) = match dump.max_heap {
-                Some(max) => (
-                    format!("Measured against the maximum heap (-Xmx) of {}.", bytes(max)),
-                    "The heap cannot grow much further. Part of it may be garbage, so check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it, and raise -Xmx only if the application needs that much.",
+            let (detail, advice) = match known {
+                Some((option, n)) => (
+                    format!("Measured against the {option} of {}.", bytes(n)),
+                    "The heap cannot grow much further. Part of it may be garbage, so check in the GC log how much stays in use after a full collection. If that stays close to the limit, take a heap dump to see what fills it, and raise the limit only if the application needs that much.",
                 ),
                 None => (
                     "Measured against the memory committed now, not against -Xmx.".into(),

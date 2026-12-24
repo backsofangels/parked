@@ -231,6 +231,8 @@ pub struct Dump {
     pub max_heap: Option<u64>,
     /// `-Xms` in bytes.
     pub initial_heap: Option<u64>,
+    /// `-Xsoftmx` in bytes: the OpenJ9 limit below `-Xmx`.
+    pub soft_max_heap: Option<u64>,
     pub failed_allocation: Option<FailedAllocation>,
     pub segments: Vec<Usage>,
     pub native_memory: Vec<MemoryNode>,
@@ -261,6 +263,7 @@ impl Dump {
             heap: None,
             max_heap: None,
             initial_heap: None,
+            soft_max_heap: None,
             failed_allocation: None,
             segments: Vec::new(),
             native_memory: Vec::new(),
@@ -278,8 +281,10 @@ impl Dump {
         };
         // Unreadable values are skipped: OpenJ9 also has `-Xmxcl25` and `-Xmso256k`.
         let last = |flags: [&str; 2]| options.iter().filter_map(|o| flags.iter().find_map(|f| o.strip_prefix(f)).and_then(size)).next_back();
-        let sizes = (last(["-Xmx", "-XX:MaxHeapSize="]), last(["-Xms", "-XX:InitialHeapSize="]));
-        (self.max_heap, self.initial_heap) = sizes;
+        let max = last(["-Xmx", "-XX:MaxHeapSize="]);
+        let initial = last(["-Xms", "-XX:InitialHeapSize="]);
+        let soft = last(["-Xsoftmx", "-Xsoftmx"]);
+        (self.max_heap, self.initial_heap, self.soft_max_heap) = (max, initial, soft);
     }
 
     /// Index of the only thread with this name.

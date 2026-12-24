@@ -262,6 +262,12 @@ fn the_heap_is_judged_against_the_maximum_when_known() {
     assert!(full.detail.contains("maximum heap") && full.advice.contains("cannot grow"));
     assert!(finding("-Xmx100", u64::MAX).is_some());
     assert!(finding("-Xfuture", u64::MAX).is_some());
+    let args = |max: &str, soft: &str| format!("{max}\n2CIUSERARG               {soft}");
+    let soft = finding(&args("-Xmx1000", "-Xsoftmx100"), 95).unwrap();
+    assert!(soft.detail.contains("(-Xsoftmx)"), "{}", soft.detail);
+    assert!(finding("-Xsoftmx100", 95).unwrap().detail.contains("(-Xsoftmx)"));
+    assert!(finding(&args("-Xmx100", "-Xsoftmx1000"), 95).unwrap().detail.contains("(-Xmx)"));
+    assert!(finding(&args("-Xmx100", "-Xsoftmxbad"), 95).unwrap().detail.contains("(-Xmx)"));
 }
 
 #[test]
@@ -283,5 +289,10 @@ fn an_out_of_memory_error_shows_the_last_failed_allocation() {
     // Only in the history of the thread, with a class the dump does not list.
     let thread = history("3XEHSTTYPE", "J9AllocateObject", 16, "0X0000000000000BAD");
     assert_eq!(detail(&thread), (format!("{plain}. Last failed allocation in the trace history: 16 B from memory space 'Generational'."), 0));
+    // A failed heap allocation says nothing about other kinds of OutOfMemoryError.
+    for other in ["Failed to create a thread: retVal -1", "native memory exhausted", "Direct buffer memory"] {
+        let (_, a) = javacore(&format!("{}{newest_first}", OOM.replace("Java heap space", other)), CLASSES);
+        assert!(!a.findings[0].detail.contains("Last failed allocation"), "{other}");
+    }
     assert_eq!(detail("3STHSTTYPE     1:2:3:4 GMT j9mm.101 -   J9AllocateObject() returning NULL! x bytes\n").0, plain);
 }
