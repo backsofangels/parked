@@ -286,6 +286,12 @@ mod tests {
         let counts = |name: &str| (row(name)["waiters"].as_u64().unwrap(), row(name)["waiters_total"].as_u64().unwrap());
         assert_eq!((counts("order-writer"), counts("stock-writer")), ((4, 4), (1, 4)));
         assert_eq!(row("main")["waiters_total"], 0);
+
+        let mut s = Session::default();
+        s.open(&[fixture("openj9-1.txt")]);
+        let view = serde_json::to_value(s.dumps()).unwrap();
+        let label = |name: &str| view[0]["threads"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["label"].clone();
+        assert_eq!((label("Thread-0"), label("mailbox-consumer")), ("IDLE".into(), serde_json::Value::Null));
     }
 
     #[test]

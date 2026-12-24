@@ -225,8 +225,9 @@ th { color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; }
 .table td { height: 32px; padding: 0 8px; border-bottom: 1px solid #e6ebf3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table th:first-child, .table td:first-child { padding-left: 28px; }
 .table[aria-label*="by dump"] :is(td, th):first-child { position: sticky; left: 0; background: inherit; }
-.table:is(.matched, .labelled) table { min-width: 720px; } /* or Top frame is squeezed away */
-.table.matched.labelled table { min-width: 824px; }
+.table.matched table { min-width: 720px; } /* or Top frame is squeezed away */
+.table.labelled table { min-width: 800px; }
+.table.matched.labelled table { min-width: 950px; }
 .state-label { color: var(--muted); font-size: 13px; font-weight: 600; }
 .table tbody tr:not(.spacer) { background: var(--card); }
 .table[aria-label*="by dump"] th:first-child { z-index: 2; background: var(--tint); }

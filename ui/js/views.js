@@ -239,7 +239,7 @@ function monitors(d) {
     );
   };
   const owner = (m) =>
-    m.owner.kind === "thread" ? ["held by ", threadButton(m.owner.value), " (", behind(m.owner.value), ")"] : m.owner.kind === "unowned" ? "not held" : m.owner.kind === "missing" ? `held by ${m.owner.value}` : "owner not shown";
+    m.owner.kind === "thread" ? ["held by ", threadButton(m.owner.value)] : m.owner.kind === "unowned" ? "not held" : m.owner.kind === "missing" ? `held by ${m.owner.value}` : "owner not shown";
 
   return h(
     "div.page",
