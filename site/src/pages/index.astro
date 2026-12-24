@@ -1,0 +1,125 @@
+---
+import { Image } from 'astro:assets';
+import header from '../../../docs/header.png';
+import diagnosis from '../../../docs/diagnosis.png';
+import threads from '../../../docs/threads.png';
+import pools from '../../../docs/pools.png';
+import compare from '../../../docs/compare.png';
+import '../styles/site.css';
+
+const repo = 'https://github.com/backsofangels/parked';
+const latest = `${repo}/releases/latest`;
+const title = 'Parked: Java thread dump and javacore analyzer';
+const description = 'Find deadlocks, stuck threads and who holds them back. A free, open-source desktop app for Windows, macOS and Linux.';
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+
+const severities = [
+  ['deadlocked', 'Deadlocked', 'Waits in a circle. It will not end on its own.'],
+  ['blocked', 'Blocked', 'Stuck behind a lock another thread holds.'],
+  ['waiting', 'Waiting', 'Idle, or waiting for work, a reply or a timer.'],
+  ['runnable', 'Runnable', 'On a processor, or ready to be.'],
+];
+const facts = [
+  ['Who holds the lock', 'A tree of every thread waiting behind each holder, with direct and total counts.'],
+  ['Advice, not just stacks', 'Each finding says what happened and what to try next.'],
+  ['Heap and memory', 'Heap use, garbage collections and the allocation that failed before an OutOfMemoryError.'],
+  ['WebSphere and Liberty', 'Thread pools, connection pool waits and requests grouped by servlet.'],
+  ['HTML reports', 'One file, with passwords and tokens masked. There is a command line program too.'],
+  ['Private by design', 'Everything runs on your computer. The app makes no network requests.'],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#162f59" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <link rel="icon" href={`${base}favicon.png`} />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="banner">
+        <Image src={header} widths={[720, 1080, 1493]} sizes="(max-width: 1120px) 100vw, 1120px" loading="eager" alt="Parked: threads hung as triage tags, two of them knotted in a deadlock" />
+      </div>
+      <div class="wrap">
+        <h1>Find the stuck threads, and who is holding them back.</h1>
+        <p>Parked reads Java thread dumps and javacores. It is a free, open-source desktop app, and an alternative to IBM's Thread and Monitor Dump Analyzer.</p>
+        <div class="actions">
+          <a class="button primary" href={latest}>Download Parked</a>
+          <a class="button" href={repo}>Source on GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <ul class="strip wrap" aria-label="The severities Parked sorts threads into">
+        {severities.map(([kind, name, text]) => (
+          <li class={kind}><b>{name}</b><span>{text}</span></li>
+        ))}
+      </ul>
+
+      <section class="wrap">
+        <h2>Open a dump, read the diagnosis</h2>
+        <p>Deadlocks come first, then the threads that hold others back, with the wait chain and the stack side by side.</p>
+        <div class="shot"><Image src={diagnosis} widths={[720, 1080, 1440]} sizes="(max-width: 1120px) 100vw, 1080px" alt="The Diagnosis tab showing a deadlock between two threads" /></div>
+        <dl class="facts">
+          {facts.map(([term, text]) => (<div><dt>{term}</dt><dd>{text}</dd></div>))}
+        </dl>
+      </section>
+
+      <section class="wrap">
+        <h2>Tear off a band to filter</h2>
+        <p>The strip counts threads by severity. Click one to see only those threads.</p>
+        <div class="shot"><Image src={threads} widths={[720, 1080, 1440]} sizes="(max-width: 1120px) 100vw, 1080px" alt="The Threads tab filtered to nine blocked threads" /></div>
+      </section>
+
+      <section class="wrap">
+        <h2>See what does not move</h2>
+        <p>Compare several dumps and Parked marks the threads that stay in the same place.</p>
+        <div class="shot"><Image src={compare} widths={[720, 1080, 1440]} sizes="(max-width: 1120px) 100vw, 1080px" alt="Three dumps side by side, with the threads that look hung" /></div>
+      </section>
+
+      <section class="wrap">
+        <h2>Pools and requests</h2>
+        <p>Idle, busy and blocked threads per pool, and the requests in progress.</p>
+        <div class="shot"><Image src={pools} widths={[720, 1080, 1440]} sizes="(max-width: 1120px) 100vw, 1080px" alt="The Pools tab with three thread pools" /></div>
+      </section>
+
+      <section class="wrap">
+        <h2>Take a dump</h2>
+        <p>Take three, about ten seconds apart. One shows where the threads are, several show whether they move.</p>
+        <pre tabindex="0"><code>jcmd &lt;pid&gt; Thread.print -l    # HotSpot
+jcmd &lt;pid&gt; Dump.java          # OpenJ9 and IBM Java
+kill -3 &lt;pid&gt;                 # either, on Linux and macOS</code></pre>
+      </section>
+
+      <section class="wrap" id="download">
+        <h2>Download</h2>
+        <div class="scroll" tabindex="0">
+          <table>
+            <thead><tr><th>System</th><th>App</th><th>Command line</th></tr></thead>
+            <tbody>
+              <tr><td>Windows</td><td><code>Parked-vX.Y.Z.exe</code>, runs without installing</td><td><code>Parked-cli-vX.Y.Z.exe</code></td></tr>
+              <tr><td>macOS</td><td><code>Parked-vX.Y.Z.dmg</code></td><td><code>Parked-cli-vX.Y.Z-macos</code></td></tr>
+              <tr><td>Linux x86-64</td><td><code>Parked-vX.Y.Z.AppImage</code></td><td><code>Parked-cli-vX.Y.Z-linux</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The files are not signed, so Windows and macOS warn you the first time. <a href={`${repo}#readme`}>The README explains how to open them.</a></p>
+        <p><a href={latest}>Get the latest release</a></p>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>Parked is released under the <a href={`${repo}/blob/main/LICENSE`}>Apache License 2.0</a>. The Atkinson Hyperlegible fonts are under the <a href={`${repo}/tree/main/ui/fonts`}>SIL Open Font License</a>.</p>
+        <p>Parked is not affiliated with or endorsed by IBM. IBM and WebSphere are trademarks of International Business Machines Corporation.</p>
+      </div>
+    </footer>
+  </body>
+</html>
