@@ -148,7 +148,11 @@ fn monitor_rows(dumps: &[(&Dump, &Analysis)]) -> Vec<MonitorRow> {
     let mut owners: Vec<Option<String>> = Vec::new();
     for (d, (dump, analysis)) in dumps.iter().enumerate() {
         for m in analysis.monitors.iter().filter(|m| !m.blocked.is_empty() || !m.waiting.is_empty()) {
-            let owner = m.owner.thread().map(|i| dump.threads[i].name.clone());
+            let owner = match &m.owner {
+                Owner::Thread(i) => Some(dump.threads[*i].name.clone()),
+                Owner::Missing(who) => Some(who.clone()),
+                _ => None,
+            };
             let free = |r: &usize| rows[*r].cells[d].is_none() && rows[*r].lock.class == m.lock.class;
             let same = (0..rows.len()).find(|r| free(r) && rows[*r].lock.id == m.lock.id);
             let moved = || (0..rows.len()).find(|r| free(r) && owner.is_some() && owners[*r] == owner);
