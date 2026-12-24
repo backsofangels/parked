@@ -110,6 +110,11 @@ fn waits_for(dump: &Dump, thread: usize) -> Option<usize> {
     dump.threads[thread].waiting.as_ref().filter(|w| w.kind != WaitKind::Notify)?.owner.thread()
 }
 
+/// Someone else holds the lock this thread needs, even if the dump does not list that owner.
+fn needs_held_lock(t: &Thread) -> bool {
+    t.waiting.as_ref().is_some_and(|w| w.kind != WaitKind::Notify && matches!(w.owner, Owner::Thread(_) | Owner::Missing(_)))
+}
+
 /// Every thread waits for at most one other, so following the owners finds each cycle.
 fn cycles(dump: &Dump) -> Vec<Vec<usize>> {
     let mut visited = vec![0usize; dump.threads.len()];
@@ -138,10 +143,9 @@ fn severities(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Severity> {
     let mut result: Vec<Severity> = dump
         .threads
         .iter()
-        .enumerate()
-        .map(|(i, t)| match t.state {
+        .map(|t| match t.state {
             _ if t.frames().next().is_none() => Severity::Internal,
-            _ if waits_for(dump, i).is_some() => Severity::Blocked,
+            _ if needs_held_lock(t) => Severity::Blocked,
             State::Blocked => Severity::Blocked,
             State::Runnable => Severity::Runnable,
             _ => Severity::Waiting,
@@ -172,7 +176,7 @@ fn monitors(dump: &Dump) -> Vec<Monitor> {
     }
     for (m, i, w) in queued {
         let monitor = &mut found[m];
-        let blocked = w.kind == WaitKind::Enter || waits_for(dump, i).is_some();
+        let blocked = w.kind == WaitKind::Enter || needs_held_lock(&dump.threads[i]);
         // What a blocked thread says about the owner wins over a thread in `Object.wait()`.
         if blocked || monitor.blocked.is_empty() {
             monitor.owner = w.owner.clone();
@@ -410,7 +414,7 @@ fn holder_advice(t: &Thread) -> &'static str {
     if t.frames().next().is_none() {
         return UNCLEAR;
     }
-    match t.state {
+    match if needs_held_lock(t) { State::Blocked } else { t.state } {
         State::Runnable => "Take two more dumps a few seconds apart. If its stack does not change, it may be in a loop or a slow native call such as I/O. If it does change, shorten the work it does while it holds the lock.",
         State::Sleeping => "It sleeps while other threads wait for it. Move the sleep out of the locked code or the static initializer.",
         State::Waiting | State::Parked => "The dump shows it in a waiting state while it holds the lock. If its stack shows what it waits for, move that wait outside the locked code or give it a timeout. If the stack shows no wait, take two more dumps a few seconds apart to see whether it moves.",

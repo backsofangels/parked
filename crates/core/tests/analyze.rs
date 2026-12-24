@@ -191,3 +191,23 @@ fn a_cycle_through_class_initialization_and_a_lock_names_both() {
     let advice = a.findings.iter().find(|f| f.title.starts_with("Deadlock")).unwrap().advice;
     assert!(advice.contains("do not take locks inside a static initializer"), "{advice}");
 }
+
+#[test]
+fn a_park_on_an_owner_missing_from_the_dump_is_blocked() {
+    let park = |owner: &str| analyze(&parse("x", &format!("0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"w\" J9VMThread:0x0000000000000001, state:P, prio=5\n3XMTHREADBLOCK     Parked on: java/util/concurrent/locks/ReentrantLock$NonfairSync@0x1 Owned by: {owner}\n4XESTACKTRACE                at a/B.c(B.java:1)\n"))[0]);
+    let a = park("\"ghost\" (J9VMThread:0x0000000000999900, java/lang/Thread:0x3)");
+    assert_eq!(a.severity, [Severity::Blocked]);
+    assert_eq!(a.monitors[0].blocked, [0]);
+    assert_eq!(a.findings[0].title, "No visible owner for ReentrantLock, needed by 1 thread");
+    let a = park("<unknown>");
+    assert_eq!(a.severity, [Severity::Waiting]);
+    assert!(a.findings.is_empty());
+}
+
+#[test]
+fn compare_names_an_owner_missing_from_the_dump() {
+    let dump = parse("x", "0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"w\" J9VMThread:0x0000000000000001, state:B, prio=5\n3XMTHREADBLOCK     Blocked on: a/L@0x1 Owned by: \"ghost\" (J9VMThread:0x0000000000999900, java/lang/Thread:0x3)\n").remove(0);
+    let analysis = analyze(&dump);
+    let c = compare(&[(&dump, &analysis)]);
+    assert_eq!(c.monitors[0].cells[0].as_ref().unwrap().owner.as_deref(), Some("0x999900"));
+}
