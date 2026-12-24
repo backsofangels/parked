@@ -1,5 +1,5 @@
 [package]
-name = "dump-report"
+name = "parked-cli"
 description = "Writes an HTML report from Java thread dumps, without a window"
 version.workspace = true
 edition.workspace = true

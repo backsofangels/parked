@@ -16,12 +16,12 @@ Get the latest version from the [releases page](https://github.com/backsofangels
 | --- | --- | --- |
 | Windows | `Parked-vX.Y.Z.exe` | The app. Runs without installing. |
 | Windows | `Parked-vX.Y.Z-setup.exe` | The installer. |
-| Windows | `dump-report.exe` | Writes a report from the command line. |
+| Windows | `Parked-cli-vX.Y.Z.exe` | Writes a report from the command line. |
 | macOS | `Parked-vX.Y.Z.dmg` | The app, for Apple Silicon and Intel. |
-| macOS | `dump-report-macos` | Writes a report from the command line. |
+| macOS | `Parked-cli-vX.Y.Z-macos` | Writes a report from the command line. |
 | Linux x86-64 | `Parked-vX.Y.Z.AppImage` | The app. Runs without installing. |
 | Linux x86-64 | `Parked-vX.Y.Z.deb` | The package for Debian and Ubuntu. |
-| Linux x86-64 | `dump-report-linux` | Writes a report from the command line. |
+| Linux x86-64 | `Parked-cli-vX.Y.Z-linux` | Writes a report from the command line. |
 
 The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later. The `.deb`
 also needs WebKitGTK 4.1.
@@ -42,14 +42,14 @@ xattr -dr com.apple.quarantine /Applications/Parked.app
 For the command line program:
 
 ```
-chmod +x dump-report-macos
-xattr -d com.apple.quarantine dump-report-macos
+chmod +x Parked-cli-vX.Y.Z-macos
+xattr -d com.apple.quarantine Parked-cli-vX.Y.Z-macos
 ```
 
 **Linux.** A download loses the permission to run, so give it back:
 
 ```
-chmod +x Parked-vX.Y.Z.AppImage dump-report-linux
+chmod +x Parked-vX.Y.Z.AppImage Parked-cli-vX.Y.Z-linux
 ```
 
 ## Take a dump
@@ -98,7 +98,7 @@ the dumps ticked in Compare.
 To do the same from a script:
 
 ```
-dump-report javacore1.txt javacore2.txt report.html
+parked-cli javacore1.txt javacore2.txt report.html
 ```
 
 | Exit code | Meaning |
@@ -139,7 +139,7 @@ Windows installer. On the other systems, add `--bundles dmg` or `--bundles appim
 | --- | --- |
 | `crates/core` | Parsers, analysis, comparison, and the HTML report. |
 | `crates/app` | The [Tauri](https://tauri.app) window and its commands. |
-| `crates/cli` | `dump-report`. |
+| `crates/cli` | `parked-cli`. |
 | `ui` | The interface, in plain HTML, CSS, and JavaScript with no build step. |
 
 To work on the interface in a browser, with the real parser behind it:
