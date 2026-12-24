@@ -90,3 +90,184 @@ fn current_thread_and_user_limits_are_shown_as_text() {
     assert!(html.contains("<dt>Current thread</dt><dd><a href=\"#d0-t0\">&lt;main&gt;</a></dd>"), "{html}");
     assert!(html.contains("<td>&lt;img&gt;</td><td class=\"n\">&lt;b&gt;</td><td class=\"n\">&lt;i&gt;</td>"), "{html}");
 }
+
+#[test]
+fn secrets_in_environment_variables_are_hidden() {
+    let env = [
+        "DB_PASSWORD=s3cretOne",
+        "DB_PASS=s3cretTwo",
+        "REGISTRY_AUTH=s3cretThree",
+        "JAVA_OPTS=-Xmx1g -Ddb.password=s3cretFour -Dmail.smtp.auth=true",
+        "BROKERS=amqp://u:s3cretFive@h1,amqp://u:s3cretSix@h2",
+        "CONNECTION=Server=db;Password=s3cret with spaces;Timeout=5",
+        "ODBC=Driver=x;PWD=s3cretSeven;",
+        "OPENJ9_JAVA_COMMAND_LINE=java -Dq.token=\"s3cret Eight\" Main",
+        "PWD=/home/demo",
+        "OLDPWD=/tmp/old",
+        "PATH=/usr/bin:/bin",
+        "HTML=<img>",
+    ];
+    let lines: String = env.iter().map(|v| format!("2CIENVVAR      {v}\n")).collect();
+    let text = format!(
+        "0SECTION       TITLE subcomponent dump routine\n1CICMDLINE     java -Da=s3cretOne -Db=s3cretFour Main\n1CIUSERARGS    UserArgs:\n\
+         2CIUSERARG               -Dcopy=s3cretTwo\n2CIUSERARG               -Dq.token=\"s3cret Eight\"\n{lines}\
+         0SECTION       THREADS subcomponent dump routine\n3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n"
+    );
+    let dumps = dump_core::parse("javacore.txt", &text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(!html.contains("s3cret") && !html.contains("with spaces") && !html.contains("Eight"), "{html}");
+    for kept in [
+        "12 environment variables",
+        "DB_PASSWORD=****",
+        "-Xmx1g",
+        "-Dmail.smtp.auth=true",
+        "Server=db;Password=****;Timeout=5",
+        "\nPWD=/home/demo",
+        "OLDPWD=/tmp/old",
+        "PATH=/usr/bin:/bin",
+        "HTML=&lt;img&gt;",
+    ] {
+        assert!(html.contains(kept), "{kept} missing in {html}");
+    }
+}
+
+#[test]
+fn secrets_that_no_argument_list_repeats_are_hidden() {
+    // Program arguments, so nothing but the command line and the variables name them.
+    let text = "0SECTION       TITLE subcomponent dump routine\n\
+        1CICMDLINE     java -Dmail.smtp.auth=true Main --password s3cretOne\n\
+        2CIENVVAR      DB_PASSWORD=password\n\
+        2CIENVVAR      APP_ARGS=\"--user bob --password s3cretTwo\"\n\
+        2CIENVVAR      QUOTED='-Xmx1g -Dfoo=bar -Ddb.password=s3cretThree'\n\
+        2CIENVVAR      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true\n\
+        3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n";
+    let dumps = dump_core::parse("javacore.txt", text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    let html = report(&[(&dumps[0], &analysis)]);
+    assert!(!html.contains("s3cret"), "{html}");
+    assert!(html.contains("-Dmail.smtp.auth=true") && html.contains("--user bob"), "{html}");
+}
+
+/// The report of a javacore with these command line, JVM arguments and environment variables.
+fn masked(command: &str, arguments: &[&str], env: &[&str]) -> String {
+    let arguments: String = arguments.iter().map(|a| format!("2CIUSERARG               {a}\n")).collect();
+    let env: String = env.iter().map(|v| format!("2CIENVVAR      {v}\n")).collect();
+    let text = format!(
+        "0SECTION       TITLE subcomponent dump routine\n1CICMDLINE     {command}\n{arguments}{env}\
+         3XMTHREADINFO      \"main\" J9VMThread:0x1, state:R, prio=5\n"
+    );
+    let dumps = dump_core::parse("javacore.txt", &text);
+    let analysis = dump_core::analysis::analyze(&dumps[0]);
+    report(&[(&dumps[0], &analysis)]).replace("&quot;", "\"").replace("&#39;", "'")
+}
+
+fn assert_hidden(html: &str) {
+    assert!(!html.contains("s3cret"), "{html}");
+}
+
+#[test]
+fn any_whitespace_separates_an_option_from_its_value() {
+    assert_hidden(&masked("java Main --password  s3cretOne --token\ts3cretTwo", &[], &["A=x  --password \t s3cretThree"]));
+}
+
+#[test]
+fn quoted_groups_are_read() {
+    for command in [
+        "bash -c \"java Main --password s3cret\"",
+        "mvn -DargLine=\"-Dx=1 -Ddb.password=s3cret\" test",
+        "java \"--password\" \"s3cret\"",
+        "java \"-Ddb.password=first s3cret\" Main",
+    ] {
+        assert_hidden(&masked(command, &[], &[]));
+        assert_hidden(&masked("java", &[], &[&format!("JAVA_OPTS={command}")]));
+        assert_hidden(&masked("java", &[command], &[]));
+    }
+}
+
+#[test]
+fn secrets_of_the_command_line_are_hidden_in_the_arguments() {
+    let html = masked("java Main --password s3cretOne", &["-Dsun.java.command=Main --password s3cretOne", "-Dcopy=s3cretOne"], &[]);
+    assert_hidden(&html);
+    assert_hidden(&masked("java", &["-Dsun.java.command=Main --password s3cretTwo"], &[]));
+}
+
+#[test]
+fn url_credentials_of_every_shape_are_hidden() {
+    let env = [
+        "A=https://ghp_s3cretOne@github.com/x",
+        "B=https://bob:pa/s3cret@host/x",
+        "C=https://bob:pa#s3cret@host/x",
+        "D=https://bob:pa?s3cret@host/x",
+        "E=jdbc:oracle:thin:scott/s3cret@host:1521:x",
+        "F=http://host:8080/a@b",
+        "GH_PAT=s3cretTwo",
+    ];
+    let html = masked("java", &[], &env);
+    assert_hidden(&html);
+    for kept in ["@github.com/x", "bob:****@host/x", "scott/****@host:1521:x", "F=http://host:8080/a@b"] {
+        assert!(html.contains(kept), "{kept} missing in {html}");
+    }
+}
+
+#[test]
+fn asterisks_and_quotes_do_not_blow_up() {
+    let stars: Vec<String> = (3..60).map(|n| format!("T{n}_TOKEN={}", "*".repeat(n))).collect();
+    let env: Vec<&str> = stars.iter().map(String::as_str).collect();
+    assert!(masked("java ********", &[], &env).len() < 20_000);
+    let quotes = format!("Q={}x{}", "\"".repeat(100_000), "\"".repeat(100_000));
+    masked("java", &[], &[&quotes]);
+}
+
+#[test]
+fn weak_secrets_do_not_damage_other_text() {
+    let env = [
+        "TOKEN_TTL=300",
+        "DB_PASSWORD=demo",
+        "MYSQL_ROOT_PASSWORD=java",
+        "X_SECRET=None",
+        "SSH_ASKPASS=/usr/lib/ssh/askpass",
+        "HOME=C:\\Users\\demo",
+        "OTHER=demo",
+    ];
+    let html = masked("C:\\jdk\\bin\\java.exe -Xmx3000m -Dn=none Main", &[], &env);
+    for kept in ["\\bin\\java.exe", "-Xmx3000m", "-Dn=none", "SSH_ASKPASS=/usr/lib/ssh/askpass", "HOME=C:\\Users\\demo", "OTHER=****"] {
+        assert!(html.contains(kept), "{kept} missing in {html}");
+    }
+}
+
+#[test]
+fn a_name_before_a_quote_or_after_a_second_equals_is_read() {
+    // Each alone, so that no other text names the secret.
+    for case in [
+        "--conn=x;Password=s3cret;App=\"My App\"",
+        "--url=https://bob:s3cret@h/?app=\"My App\"",
+        "--api-key=a=\"s3cret b\"",
+        "-DargLine=-Ddb.password=s3cret",
+        "-Dconn=Password=s3cret;Server=db",
+        "--build-arg=NPM_TOKEN=s3cret",
+        "https://ghp_s3cret:x-oauth-basic@github.com",
+        "https://ghp_s3cret:@host",
+    ] {
+        assert_hidden(&masked(&format!("java Main {case}"), &[], &[]));
+        assert_hidden(&masked("java", &[case], &[]));
+        assert_hidden(&masked("java", &[], &[&format!("A={case}")]));
+    }
+    let html = masked("java -DargLine=-Dx=1", &[], &["REPO=ssh://git@host/x", "USER=git"]);
+    for kept in ["-DargLine=-Dx=1", "ssh://****@host/x", "USER=git"] {
+        assert!(html.contains(kept), "{kept} missing in {html}");
+    }
+}
+
+#[test]
+fn an_option_after_equals_takes_the_next_word() {
+    assert_hidden(&masked("mvn -Dexec.args=--password s3cret test", &[], &[]));
+    assert_hidden(&masked("java", &["-Dexec.args=--password s3cret"], &[]));
+    assert_hidden(&masked("java", &[], &["A=-Dexec.args=--password s3cret"]));
+}
+
+#[test]
+fn a_long_word_secret_is_hidden_inside_a_path() {
+    let html = masked("java Main https://host/hook/QWERTYUIOPASDFGHJKLZXCV", &[], &["API_KEY=QWERTYUIOPASDFGHJKLZXCV"]);
+    assert!(!html.contains("QWERTY"), "{html}");
+}

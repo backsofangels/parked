@@ -88,8 +88,9 @@ works with one dump ticked. The time covered and the hang suspect filter are the
 ![Two dumps side by side, with 13 threads that have not moved](docs/compare.png)
 
 Diagnosis names the current thread, the one that wrote the dump or crashed, and the inspector
-marks it. The JVM section lists the user limits (`ulimit`) and the number of loaded classes,
-when the javacore has them.
+marks it. The JVM section lists the user limits (`ulimit`), the environment variables and the
+number of loaded classes, when the javacore has them. The app shows the variables as written,
+passwords included.
 
 Diagnosis also lists your stack patterns, with the number of threads that match each. The
 Threads tab gets a Pattern column when a pattern matches.
@@ -123,8 +124,9 @@ If `settings.json` cannot be read, Parked uses the defaults and renames the file
 the dumps ticked in Compare. The report includes the user limits and the current thread. It
 keeps the default colours and does not show patterns.
 
-Passwords and tokens in the JVM arguments and command line are written as `****`, matched by
-name and URL shape. Check the file before you forward it.
+Passwords and tokens in the JVM arguments, command line and environment variables are written
+as `****`, matched by name and URL shape. A short password can stay visible where it is glued to a path or other
+text. Check the file before you forward it.
 
 To do the same from a script:
 

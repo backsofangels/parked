@@ -49,6 +49,7 @@ pub struct DumpView<'a> {
     info: &'a [(String, String)],
     arguments: &'a [String],
     limits: &'a [Limit],
+    env: &'a [EnvVar],
     current_thread: Option<usize>,
     /// Only the user's patterns that some thread matches.
     patterns: Vec<PatternHit<'a>>,
@@ -200,6 +201,7 @@ fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
         info: &d.info,
         arguments: &d.arguments,
         limits: &d.limits,
+        env: &d.env,
         current_thread: d.current_thread,
         patterns,
         heap: &d.heap,

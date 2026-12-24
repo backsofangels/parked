@@ -190,6 +190,13 @@ pub struct Limit {
     pub hard: String,
 }
 
+/// One environment variable, unmasked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Dump {
     /// File name, plus the position when the file holds several dumps.
@@ -206,6 +213,7 @@ pub struct Dump {
     pub info: Vec<(String, String)>,
     pub arguments: Vec<String>,
     pub limits: Vec<Limit>,
+    pub env: Vec<EnvVar>,
     /// The thread that wrote the dump, or that crashed. Index into `threads`.
     pub current_thread: Option<usize>,
     pub threads: Vec<Thread>,
@@ -233,6 +241,7 @@ impl Dump {
             info: Vec::new(),
             arguments: Vec::new(),
             limits: Vec::new(),
+            env: Vec::new(),
             current_thread: None,
             threads: Vec::new(),
             heap: None,

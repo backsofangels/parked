@@ -430,6 +430,15 @@ function jvm(d) {
         h("tbody", null, d.limits.map((l) => h("tr", null, h("td.value", null, l.name), h("td.numeric.value", null, l.soft ?? "Not given"), h("td.numeric.value", null, l.hard ?? "Not given")))),
       ),
     ],
+    d.env.length > 0 && [
+      heading("Environment variables"),
+      h(
+        "table.plain",
+        null,
+        h("thead", null, h("tr", null, h("th", { scope: "col", vars: { width: "30%" } }, "Name"), h("th", { scope: "col" }, "Value"))),
+        h("tbody", null, d.env.map((v) => h("tr", null, h("td.value", null, v.name), h("td.value", null, v.value)))),
+      ),
+    ],
   );
 }
 
