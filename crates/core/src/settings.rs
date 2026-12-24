@@ -50,7 +50,7 @@ impl Pattern {
             .lines()
             .map(|l| {
                 let l = l.trim();
-                hotspot::frame_text(l.strip_prefix("at ").unwrap_or(l).trim()).replace('/', ".")
+                normal(l.strip_prefix("at ").unwrap_or(l).trim())
             })
             .filter(|l| !l.is_empty())
             .collect()
@@ -61,10 +61,14 @@ impl Pattern {
     }
 }
 
+/// Applied to pattern lines and to frames alike: no module in the source part, and no `/`.
+fn normal(frame: &str) -> String {
+    hotspot::frame_text(frame).replace('/', ".")
+}
+
 /// Every line is part of a Java frame, in order from the top; other frames may come between.
 pub(crate) fn matches(lines: &[String], t: &Thread) -> bool {
-    // HotSpot keeps the `/` of hidden classes such as `A$$Lambda/0x1`.
-    let mut frames = t.frames().map(|f| f.replace('/', "."));
+    let mut frames = t.frames().map(normal);
     !lines.is_empty() && lines.iter().all(|l| frames.any(|f| f.contains(l.as_str())))
 }
 
@@ -87,6 +91,13 @@ mod tests {
         assert!(!pattern("Middle").matches(&t), "case");
         assert!(!pattern("a.Lock").matches(&t), "Java frames only");
         assert!(!pattern(" \n").matches(&t));
+    }
+
+    #[test]
+    fn a_line_pasted_from_a_javacore_matches_itself() {
+        let text = "0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"w\" J9VMThread:0x1, state:CW, prio=5\n4XESTACKTRACE                at java/lang/Object.wait(java.base@11/Object.java:221)\n";
+        let t = crate::parse("x", text).remove(0).threads.remove(0);
+        assert!(pattern("at java/lang/Object.wait(java.base@11/Object.java:221)").matches(&t));
     }
 
     #[test]
