@@ -134,7 +134,8 @@ fn advice_fits_the_cause() {
         (oom("Java heap space"), "ran out of memory", "Find what fills the heap"),
         (oom("Failed to create a thread: retVal -1"), "ran out of memory", "could not start a new thread"),
         (oom("native memory exhausted"), "ran out of memory", "outside the Java heap"),
-        (oom("GC overhead limit exceeded"), "ran out of memory", "Read the full OutOfMemoryError"),
+        (oom("GC overhead limit exceeded"), "ran out of memory", "Find what fills the heap"),
+        (oom("Direct buffer memory"), "ran out of memory", "Read the full OutOfMemoryError"),
         (event("\"gpf\" (00002000)"), "crashed", "GPINFO"),
         (event("\"abort\" (00004000)"), "crashed", "An abort can come"),
         (core(&format!("1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: 90 (0x5A)\n{}", thread("t", 1))), "heap is 90% full", "not yet a problem"),
@@ -170,4 +171,23 @@ fn an_unknown_owner_does_not_depend_on_thread_order() {
     for text in [format!("{waiter}{blocked}"), format!("{blocked}{waiter}")] {
         assert_eq!(analyze(&parse("x", &text)[0]).monitors[0].owner, Owner::Unknown, "{text}");
     }
+}
+
+#[test]
+fn a_heap_that_ran_out_is_not_also_called_harmless() {
+    for (detail, listed) in [("Java heap space", false), ("GC overhead limit exceeded", false), ("native memory exhausted", true)] {
+        let text = format!("0SECTION       TITLE subcomponent dump routine\n1TISIGINFO     Dump Event \"systhrow\" (00040000) Detail \"java/lang/OutOfMemoryError\" \"{detail}\" received\n1STHEAPTOTAL   Total memory: 100 (0x64)\n1STHEAPINUSE   Total memory in use: 95 (0x5F)\n3XMTHREADINFO      \"t\" J9VMThread:0x0000000000000001, state:R, prio=5\n");
+        let a = analyze(&parse("x", &text)[0]);
+        assert_eq!(a.findings.iter().any(|f| f.title.starts_with("Java heap is")), listed, "{detail}");
+    }
+}
+
+#[test]
+fn a_cycle_through_class_initialization_and_a_lock_names_both() {
+    // `a` initializes a class and needs the lock that `b` holds while it uses that class.
+    let text = "0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"a\" J9VMThread:0x0000000000000001, state:B, prio=5\n3XMTHREADBLOCK     Blocked on: a/L@0x1 Owned by: \"b\" (J9VMThread:0x0000000000000002)\n4XESTACKTRACE                at a/B.c(B.java:1)\n3XMTHREADINFO      \"b\" J9VMThread:0x0000000000000002, state:CW, prio=5\n3XMTHREADBLOCK     Waiting on: java/lang/J9VMInternals$ClassInitializationLock@0x2 Owned by: <unowned> Initializing thread: \"a\"\n4XESTACKTRACE                at a/B.d(B.java:2)\n";
+    let a = analyze(&parse("x", text)[0]);
+    assert_eq!(a.deadlocks.len(), 1);
+    let advice = a.findings.iter().find(|f| f.title.starts_with("Deadlock")).unwrap().advice;
+    assert!(advice.contains("do not take locks inside a static initializer"), "{advice}");
 }

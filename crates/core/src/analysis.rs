@@ -291,7 +291,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let title = format!("Deadlock: {} wait for each other", count(cycle.len(), "thread"));
         let waits = || cycle.iter().filter_map(|i| dump.threads[*i].waiting.as_ref());
         let advice = if waits().any(|w| w.lock.class.contains("ClassInitializationLock")) {
-            "Usually only a restart ends this. At least one thread waits for another to finish initializing a class. To stop it coming back, remove the circular dependency between the static initializers."
+            "Usually only a restart ends this. At least one thread waits for another to finish initializing a class. To stop it coming back, remove circular dependencies between static initializers, and do not take locks inside a static initializer that other threads can hold while they use the class."
         } else if waits().all(|w| w.kind == WaitKind::Park) {
             // `lockInterruptibly` waits can be interrupted, so say nothing about that.
             "Usually only a restart ends this. To stop it coming back, make every thread take these locks in the same order, or use tryLock with a timeout."
@@ -358,7 +358,9 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let title = format!("No visible owner for {}, needed by {}", short(&m.lock.class), count(m.blocked.len(), "thread"));
         add(Level::Warning, None, title, detail, advice, m.blocked.clone());
     }
-    if let Some(heap) = dump.heap.as_ref().filter(|h| h.total > 0 && h.used * 10 >= h.total * 9) {
+    // After a heap OutOfMemoryError, "not yet a problem" would contradict that finding.
+    let heap_ran_out = dump.cause.as_ref().is_some_and(|c| c.contains("OutOfMemoryError") && is_heap_exhaustion(c));
+    if let Some(heap) = dump.heap.as_ref().filter(|h| !heap_ran_out && h.total > 0 && h.used * 10 >= h.total * 9) {
         let title = format!("Java heap is {}% full", h_percent(heap));
         let advice = "This is not yet a problem by itself: the heap may still be able to grow, and part of it may be garbage. Compare the committed size with the maximum heap size (-Xmx), and check in the GC log how much stays in use after a full collection. If that stays close to the maximum, take a heap dump to see what fills it.";
         add(Level::Warning, None, title, "Measured against the memory committed now, not against -Xmx.".into(), advice, vec![]);
@@ -384,9 +386,14 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
     found
 }
 
+fn is_heap_exhaustion(cause: &str) -> bool {
+    let cause = cause.to_lowercase();
+    cause.contains("java heap space") || cause.contains("gc overhead limit exceeded")
+}
+
 fn memory_advice(cause: &str) -> &'static str {
     let cause = cause.to_lowercase();
-    if cause.contains("java heap space") {
+    if is_heap_exhaustion(&cause) {
         "Find what fills the heap before you raise -Xmx. By default these JVMs also write a heap dump next to the javacore (heapdump.*.phd). Eclipse Memory Analyzer opens it with the DTFJ plugin and shows which objects retain the most memory."
     } else if cause.contains("create a thread") {
         "The JVM could not start a new thread. Raising -Xmx does not help and can leave less memory for threads. Check how many threads this dump lists and whether one pool keeps growing, then check the process, user, and container limits on threads and memory."
