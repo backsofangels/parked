@@ -206,7 +206,8 @@ fn view<'a>(e: &'a Entry, patterns: Vec<PatternHit<'a>>) -> DumpView<'a> {
         top: t.top_method(),
         waiting: t.waiting.as_ref(),
         holds: t.holds.len(),
-        label: label(t, *severity),
+        // Others are stuck behind it, so it is not merely waiting for work.
+        label: label(t, *severity).filter(|_| waiters == 0),
         waiters,
         waiters_total,
     });
@@ -292,6 +293,18 @@ mod tests {
         let view = serde_json::to_value(s.dumps()).unwrap();
         let label = |name: &str| view[0]["threads"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["label"].clone();
         assert_eq!((label("Thread-0"), label("mailbox-consumer")), ("IDLE".into(), serde_json::Value::Null));
+    }
+
+    #[test]
+    fn a_thread_that_others_wait_for_has_no_label() {
+        let worker = "   java.lang.Thread.State: WAITING (parking)\n\tat jdk.internal.misc.Unsafe.park(Native Method)\n\tat java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1)\n";
+        let text = format!(
+            "Full thread dump OpenJDK 64-Bit Server VM (21 mixed mode):\n\n\"holder\" #1 prio=5 tid=0x1 nid=0x1 waiting on condition\n{worker}\t- locked <0x9> (a java.lang.Object)\n\n\"free\" #2 prio=5 tid=0x2 nid=0x2 waiting on condition\n{worker}\n\"queued\" #3 prio=5 tid=0x3 nid=0x3 waiting for monitor entry\n   java.lang.Thread.State: BLOCKED\n\tat app.A.run(A.java:1)\n\t- waiting to lock <0x9> (a java.lang.Object)\n"
+        );
+        let mut s = Session::default();
+        assert!(s.add("x", &text));
+        let threads = &s.dumps()[0].threads;
+        assert_eq!(threads.iter().map(|t| (t.waiters, t.label)).collect::<Vec<_>>(), [(1, None), (0, Some("IDLE")), (0, None)]);
     }
 
     #[test]

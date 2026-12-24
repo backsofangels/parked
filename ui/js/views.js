@@ -228,14 +228,30 @@ function monitors(d) {
     const { waiters, waiters_total } = d.threads[t];
     return h("span.behind", null, waiters ? `${plural(waiters, "direct waiter")}, ${waiters_total.toLocaleString("en")} in total` : "no waiters");
   };
+  // Long chains and wide queues would freeze the page or overflow the stack.
+  const MAX_DEPTH = 20;
+  const MAX_ROWS = 500;
+  const more = (n, what) => h("li.behind", null, `${n.toLocaleString("en")} more ${what} not shown`);
+  let left = 0; // rows the current tree may still draw
+  const waiters = (list, path) => {
+    const items = [];
+    for (const t of list) {
+      if (left <= 0) break;
+      items.push(waiter(t, path));
+    }
+    if (items.length < list.length) items.push(more(list.length - items.length, "direct waiters"));
+    return items;
+  };
+  const tree = (m) => ((left = MAX_ROWS), waiters(m.blocked, m.owner.kind === "thread" ? [m.owner.value] : []));
   const waiter = (t, path) => {
+    left--;
     const loop = path.includes(t);
-    const next = loop ? [] : (held.get(t) ?? []);
+    const next = loop ? [] : (held.get(t) ?? []).flatMap((m) => m.blocked);
     return h(
       "li",
       null,
       h("div.leaf", null, tag(d.threads[t].severity), threadButton(t), behind(t), loop && h("span.loop", null, icon("back"), "back to the start of the circle")),
-      next.length > 0 && h("ul", null, next.flatMap((m) => m.blocked).map((b) => waiter(b, [...path, t]))),
+      next.length > 0 && h("ul", null, path.length < MAX_DEPTH ? waiters(next, [...path, t]) : more(d.threads[t].waiters_total, "threads further down")),
     );
   };
   const owner = (m) =>
@@ -257,7 +273,7 @@ function monitors(d) {
         null,
         h("h2", null, shortClass(m.lock.class), " ", h("span.value", null, m.lock.id)),
         h("p", null, owner(m), m.blocked.length > 0 && `. ${plural(m.blocked.length, "thread")} blocked directly, ${m.behind} in total.`),
-        m.blocked.length > 0 && h("ul.tree", null, m.blocked.slice(0, 200).map((t) => waiter(t, m.owner.kind === "thread" ? [m.owner.value] : []))),
+        m.blocked.length > 0 && h("ul.tree", null, tree(m)),
         m.waiting.length > 0 && h("details", null, h("summary", null, `${plural(m.waiting.length, "thread")} waiting for a signal`), h("p.names", null, m.waiting.slice(0, 200).map((t) => threadButton(t)))),
       ),
     ),

@@ -239,7 +239,12 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
     // `Net.poll` and `NioSocketImpl.park` also serve reads, so the caller decides.
     let polls = |f: &&str| matches!(*f, "sun.nio.ch.Net.poll" | "sun.nio.ch.NioSocketImpl.park");
     let selector = is_jdk(top) && selects.iter().any(|s| top.ends_with(s)) || top.starts_with("io.netty.channel.epoll.Native.epollWait");
-    if selector || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
+    // Client I/O uses selectors too, so only a server's event loop, or the JDK alone, listens.
+    let loops = ["io.netty.channel.nio.NioEventLoop.", "io.netty.channel.nio.NioIoHandler.", "io.netty.channel.epoll.EpollEventLoop.", "io.netty.channel.epoll.EpollIoHandler.", "org.apache.tomcat.util.net.NioEndpoint$Poller.", "org.eclipse.jetty.io.ManagedSelector", "org.xnio.nio.WorkerThread."];
+    // `com.ibm.` counts as product code here: it also holds database and messaging clients.
+    let under_select = |f: &&&str| !(is_jdk(f) && !f.starts_with("com.ibm.") || f.starts_with("io.netty.channel.epoll.Native.") || f.starts_with("io.netty.channel.nio.SelectedSelectionKeySetSelector."));
+    let listens = selector && frames.iter().find(under_select).is_none_or(|f| loops.iter().any(|l| f.starts_with(l)));
+    if listens || frames.iter().find(|f| !polls(f)).is_some_and(|f| accepts(f)) {
         return Some("LISTEN");
     }
 
@@ -255,8 +260,16 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
         return Some("KEEP-ALIVE");
     }
 
-    // `getTask` never calls application code, so it counts at any depth.
-    let idle = frames.iter().any(|f| f.ends_with(".ThreadPoolExecutor.getTask"))
+    // A worker in `getTask` waits for tasks if only the JDK and the pool's queue sit above it,
+    // and it is not stuck taking the queue's own lock.
+    let worker = frames.iter().position(|f| f.ends_with(".ThreadPoolExecutor.getTask")).is_some_and(|n| {
+        frames[..n].iter().all(|f| {
+            let (class, name) = f.rsplit_once('.').unwrap_or(("", f));
+            let locks = class.starts_with("java.util.concurrent.locks.Reentrant") && name.starts_with("lock");
+            !locks && (is_jdk(f) && !f.starts_with("com.ibm.") || class.ends_with("Queue"))
+        })
+    });
+    let idle = worker
         || top == "java.lang.ref.Reference.waitForReferencePendingList"
         || matches!(waiter, "java.util.concurrent.ForkJoinPool.awaitWork" | "java.util.TimerThread.mainLoop" | "jdk.internal.ref.CleanerImpl.run" | "java.lang.ref.Finalizer$FinalizerThread.run")
         // The reference handler of Java 8 and older.
@@ -581,6 +594,9 @@ mod tests {
             ("LISTEN", &["sun.nio.ch.Net.poll", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.timedAccept"]),
             ("LISTEN", &["java.net.PlainSocketImpl.socketAccept"]),
             ("LISTEN", &["sun.nio.ch.WindowsSelectorImpl$SubSelector.poll0"]),
+            ("LISTEN", &["sun.nio.ch.EPoll.wait", "sun.nio.ch.SelectorImpl.select", "io.netty.channel.nio.SelectedSelectionKeySetSelector.select", "io.netty.channel.nio.NioEventLoop.select"]),
+            ("LISTEN", &["io.netty.channel.epoll.Native.epollWait0", "io.netty.channel.epoll.Native.epollWait", "io.netty.channel.epoll.EpollEventLoop.run"]),
+            ("LISTEN", &["sun.nio.ch.EPoll.wait", "sun.nio.ch.SelectorImpl.select", "org.apache.tomcat.util.net.NioEndpoint$Poller.run"]),
             ("KEEP-ALIVE", &["java.net.SocketInputStream.socketRead0", "java.net.SocketInputStream.read", "org.apache.coyote.http11.InternalInputBuffer.fill", "org.apache.coyote.http11.InternalInputBuffer.parseRequestLine", "org.apache.coyote.http11.Http11Processor.process"]),
             ("KEEP-ALIVE", &["java.lang.Thread.sleep", "sun.net.www.http.KeepAliveCache.run"]),
             ("KEEP-ALIVE", &["java.lang.Object.wait", "sun.net.www.http.KeepAliveStreamCleaner.run"]),
@@ -603,6 +619,12 @@ mod tests {
             &["app.Visitor.accept"],
             &["java.net.SocketInputStream.socketRead0", "app.Client.read"],
             &["sun.nio.ch.Net.poll", "sun.nio.ch.NioSocketImpl.park", "sun.nio.ch.NioSocketImpl.implRead"],
+            // Client I/O through a selector on a request thread.
+            &["sun.nio.ch.EPoll.wait", "sun.nio.ch.EPollSelectorImpl.doSelect", "sun.nio.ch.SelectorImpl.select", "app.Client.call", "org.apache.coyote.http11.Http11Processor.process"],
+            &["sun.nio.ch.WindowsSelectorImpl$SubSelector.poll0", "sun.nio.ch.SelectorImpl.select", "com.ibm.db2.jcc.t4.z.b"],
+            // Application code, or a lock acquire, inside `getTask`.
+            &["jdk.internal.misc.Unsafe.park", "app.Hook.await", "java.util.concurrent.ThreadPoolExecutor.getTask"],
+            &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire", "java.util.concurrent.locks.ReentrantLock$Sync.lockInterruptibly", "java.util.concurrent.locks.ReentrantLock.lockInterruptibly", "java.util.concurrent.LinkedBlockingQueue.take", "java.util.concurrent.ThreadPoolExecutor.getTask"],
             &["java.lang.Object.wait", "app.Mailbox.receive"],
             &["jdk.internal.misc.Unsafe.park", "java.util.concurrent.LinkedBlockingQueue.take", "app.Consumer.run"],
             &[],
