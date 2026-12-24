@@ -1,10 +1,10 @@
 # Parked
 
-[![Windows build](https://github.com/backsofangels/parked/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/windows.yml)
+[![Build](https://github.com/backsofangels/parked/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/build.yml)
 
 Parked reads Java thread dumps and tells you which threads are stuck and who is holding
-them back. It is a Windows desktop app written in Rust, made to replace IBM Thread and
-Monitor Dump Analyzer for Java (TMDA).
+them back. It is a desktop app for Windows, macOS, and Linux, written in Rust and made to
+replace IBM Thread and Monitor Dump Analyzer for Java (TMDA).
 
 ![A dump with two deadlocks, with the wait chain on the left and the selected thread's stack on the right](docs/diagnosis.png)
 
@@ -12,14 +12,45 @@ Monitor Dump Analyzer for Java (TMDA).
 
 Get the latest version from the [releases page](https://github.com/backsofangels/parked/releases/latest):
 
-| File | Use |
-| --- | --- |
-| `Parked-vX.Y.Z.exe` | The app. Runs without installing. |
-| `Parked-vX.Y.Z-setup.exe` | The installer. |
-| `dump-report.exe` | Writes a report from the command line. |
+| System | File | Use |
+| --- | --- | --- |
+| Windows | `Parked-vX.Y.Z.exe` | The app. Runs without installing. |
+| Windows | `Parked-vX.Y.Z-setup.exe` | The installer. |
+| Windows | `Parked-cli-vX.Y.Z.exe` | Writes a report from the command line. |
+| macOS | `Parked-vX.Y.Z.dmg` | The app, for Apple Silicon and Intel. |
+| macOS | `Parked-cli-vX.Y.Z-macos` | Writes a report from the command line. |
+| Linux x86-64 | `Parked-vX.Y.Z.AppImage` | The app. Runs without installing. |
+| Linux x86-64 | `Parked-vX.Y.Z.deb` | The package for Debian and Ubuntu. |
+| Linux x86-64 | `Parked-cli-vX.Y.Z-linux` | Writes a report from the command line. |
 
-The files are not signed, so Windows SmartScreen may warn you the first time. The app needs
-WebView2, which comes with Windows 11.
+The Linux files are built on Ubuntu 22.04, so they need glibc 2.35 or later. The `.deb`
+also needs WebKitGTK 4.1.
+
+### First run
+
+**Windows.** The files are not signed, so SmartScreen may warn you the first time. The app
+needs WebView2, which comes with Windows 11.
+
+**macOS.** The app is not signed with an Apple certificate or notarized, so macOS blocks it
+the first time. Drag Parked to Applications and open it. Then go to System Settings, Privacy
+& Security, and click **Open Anyway**. Or remove the download mark in a terminal:
+
+```
+xattr -dr com.apple.quarantine /Applications/Parked.app
+```
+
+For the command line program:
+
+```
+chmod +x Parked-cli-vX.Y.Z-macos
+xattr -d com.apple.quarantine Parked-cli-vX.Y.Z-macos
+```
+
+**Linux.** A download loses the permission to run, so give it back:
+
+```
+chmod +x Parked-vX.Y.Z.AppImage Parked-cli-vX.Y.Z-linux
+```
 
 ## Take a dump
 
@@ -32,14 +63,14 @@ WebView2, which comes with Windows 11.
 Take three, about ten seconds apart. One dump shows where the threads are, and several show
 whether they move.
 
-Then drop the files on the window or press Ctrl+O. Parked opens javacores, HotSpot dumps, and
+Then drop the files on the window or press Ctrl+O (Cmd+O on macOS). Parked opens javacores, HotSpot dumps, and
 application logs with dumps in the middle of other lines. A file can hold more than one dump.
 
 ## What it shows
 
 | Tab | Content |
 | --- | --- |
-| Diagnosis | Deadlocks, threads that hold others back, and the most common methods. |
+| Diagnosis | Deadlocks, threads that hold others back, what to do about them, and the most common methods. |
 | Threads | Every thread with its stack, its locks, and the original text of the dump. |
 | Monitors | Who holds each lock, and the tree of threads waiting behind it. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |
@@ -67,7 +98,7 @@ the dumps ticked in Compare.
 To do the same from a script:
 
 ```
-dump-report javacore1.txt javacore2.txt report.html
+parked-cli javacore1.txt javacore2.txt report.html
 ```
 
 | Exit code | Meaning |
@@ -85,25 +116,30 @@ dump-report javacore1.txt javacore2.txt report.html
   verbose GC logs.
 - The tests use real dumps from Semeru 8 and HotSpot 21. Javacores from IBM Java 5 and 6
   have a slightly different format that I have not been able to check on real files.
-- Only Windows is built and tested.
+- The macOS and Linux files are built and tested by CI only. Nobody has run them by hand.
 
 ## Build from source
 
-You need Rust and the Visual Studio C++ build tools.
+You need Rust and, depending on the system:
+
+- Windows: the Visual Studio C++ build tools.
+- macOS: the Xcode command line tools (`xcode-select --install`).
+- Linux: the [Tauri system packages](https://tauri.app/start/prerequisites/#linux).
 
 ```
 cargo run --release -p parked -- javacore1.txt javacore2.txt
 cargo test --workspace
 ```
 
-`cargo build --release` puts both programs in `target/release`. For the installer, run
-`cargo install tauri-cli`, then `cargo tauri build` in `crates/app`.
+`cargo build --release` puts both programs in `target/release`. For the installer or package,
+run `cargo install tauri-cli`, then `cargo tauri build` in `crates/app`. That makes the
+Windows installer. On the other systems, add `--bundles dmg` or `--bundles appimage,deb`.
 
 | Path | Content |
 | --- | --- |
 | `crates/core` | Parsers, analysis, comparison, and the HTML report. |
 | `crates/app` | The [Tauri](https://tauri.app) window and its commands. |
-| `crates/cli` | `dump-report`. |
+| `crates/cli` | `parked-cli`. |
 | `ui` | The interface, in plain HTML, CSS, and JavaScript with no build step. |
 
 To work on the interface in a browser, with the real parser behind it:

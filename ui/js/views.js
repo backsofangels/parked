@@ -67,6 +67,7 @@ function finding(d, f) {
     null,
     h("h2", null, f.title),
     h("p", null, f.detail),
+    h("p.advice", null, h("b", null, "What to do:"), " ", f.advice),
     isCycle && f.threads.length <= 8
       ? cycle(d, f.threads)
       : f.holder !== null

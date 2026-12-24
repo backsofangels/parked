@@ -7,7 +7,7 @@
 web
 
 ## Stack
-Tauri 2 desktop app (chosen by the user). Rust backend; static HTML/CSS/JS frontend with no framework and no npm build. Ships as a Windows desktop executable using WebView2.
+Tauri 2 desktop app (chosen by the user). Rust backend; static HTML/CSS/JS frontend with no framework and no npm build. Ships for Windows (WebView2), macOS, and Linux (WebKitGTK); only Windows has been run by hand.
 
 ## Users
 Engineers who diagnose Java applications from thread dumps. Two confirmed situations carry equal weight:

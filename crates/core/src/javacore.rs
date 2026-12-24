@@ -323,12 +323,16 @@ fn finish(dump: &mut Dump, locks: Locks) {
             dump.threads[i].waiting = Some(Wait { lock: q.lock, kind: q.kind, owner: Owner::Unowned });
         }
     }
-    let mut owners: HashMap<String, usize> = HashMap::new();
+    let mut owners: HashMap<String, Owner> = HashMap::new();
     for (lock, id) in locks.owned {
-        if let Some(&i) = ids.get(&id) {
-            owners.insert(lock.id.clone(), i);
-            dump.threads[i].hold(lock);
-        }
+        let owner = match ids.get(&id) {
+            Some(&i) => {
+                dump.threads[i].hold(lock.clone());
+                Owner::Thread(i)
+            }
+            None => Owner::Missing(id),
+        };
+        owners.insert(lock.id, owner);
     }
     let mut held: Vec<(usize, Lock)> = Vec::new();
     for i in 0..dump.threads.len() {
@@ -341,7 +345,7 @@ fn finish(dump: &mut Dump, locks: Locks) {
                 }
                 None => Owner::Missing(who.clone()),
             },
-            Owner::Unowned => owners.get(&wait.lock.id).map_or(Owner::Unowned, |o| Owner::Thread(*o)),
+            Owner::Unowned => owners.get(&wait.lock.id).cloned().unwrap_or(Owner::Unowned),
             other => other.clone(),
         };
         let owner = if owner == Owner::Thread(i) { Owner::Unowned } else { owner };
@@ -383,5 +387,14 @@ mod tests {
         assert_eq!(d.threads[1].waiting.as_ref().unwrap().owner, Owner::Thread(0));
         let heap = d.heap.unwrap();
         assert_eq!((heap.total, heap.used), (0x400, 0x300));
+    }
+
+    #[test]
+    fn keeps_a_lock_owner_that_is_not_in_the_thread_list() {
+        for block in ["", "3XMTHREADBLOCK     Blocked on: a/B@0AAA/0BBB Owned by: <unowned>\n"] {
+            let text = format!("{HEAD}3LKMONOBJECT       a/B@0AAA/0BBB: Flat locked by \"ghost\" (0x00AB0100), entry count 1\n3LKWAITERQ            Waiting to enter:\n3LKWAITER                \"w\" (0x00AB0200)\n3XMTHREADINFO      \"w\" TID:0x00AB0200, j9thread_t:0x1, state:B, prio=5\n{block}");
+            let d = parse("x", &text).remove(0);
+            assert_eq!(d.threads[0].waiting.as_ref().unwrap().owner, Owner::Missing("0xab0100".into()), "{block}");
+        }
     }
 }
