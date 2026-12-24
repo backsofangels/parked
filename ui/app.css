@@ -251,6 +251,36 @@ th { color: var(--muted); font-size: 13px; font-weight: 600; text-align: left; }
 .patterns span:first-child { font-weight: 600; }
 .patterns span + span { color: var(--muted); }
 
+/* Figures: dumps side by side, thread states, CPU time */
+.figures { margin-top: 12px; }
+.figures td { overflow-wrap: normal; } /* or a narrow window breaks words into letters */
+.figures th.numeric { white-space: normal; }
+.figures :is(th, td) { padding-right: 12px; }
+:is(.dumps, .states) button.thread { white-space: nowrap; }
+.dumps :is(th, td) { padding-right: 6px; } /* fits 900px with thousands of threads */
+.dumps td:first-child small { min-width: 120px; white-space: normal; overflow-wrap: anywhere; }
+.dumps :is(.value, .none) { white-space: nowrap; }
+.figures :is(th, td):first-child { padding-left: 8px; }
+.figures :is(th, td):last-child { padding-right: 8px; }
+.figures th { vertical-align: bottom; }
+.figures tr[data-row] { cursor: pointer; }
+.figures tr[data-row]:hover { background: var(--tint); }
+.figures :is(tr.current, tr[aria-current]) { background: var(--selected); }
+.figures small { display: block; color: var(--muted); font-size: 13px; }
+.figures .none { color: var(--muted); font-size: 14px; }
+.figures .meter { margin-top: 5px; }
+.figures .bars { gap: 2px; margin-top: 3px; }
+.figures .bars i { min-width: 3px; outline: 1px solid var(--control-line); outline-offset: -1px; } /* or a white severity colour vanishes */
+.figures .bars i:last-child { border-radius: 0 4px 4px 0; }
+.states th:nth-child(4) { width: 40%; }
+.split { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 5px; font-size: 13px; }
+.split span { display: inline-flex; align-items: center; gap: 6px; }
+.split i { width: 10px; height: 10px; outline: 1px solid var(--control-line); outline-offset: -1px; }
+.cpu { table-layout: fixed; }
+.cpu td { vertical-align: middle !important; }
+.cpu button.thread { display: block; width: 100%; }
+.cpu tfoot td { color: var(--muted); }
+
 /* Monitors */
 .monitor { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .monitor h2 { font-size: 16px; }
@@ -345,12 +375,15 @@ summary { width: fit-content; color: var(--pen); font-weight: 600; cursor: point
 }
 @media (max-width: 1240px) {
   body { grid-template-columns: 208px minmax(0, 1fr); }
+  #tabs { gap: 2px; padding: 0 12px; }
+  #tabs button { padding: 0 8px; }
   #work { grid-template-columns: minmax(0, 1fr) 380px; }
   .band { min-width: 108px; padding: 0 12px; }
 }
 @media (max-width: 1020px) {
   #work { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 45%); }
   #inspector { border-left: 0; border-top: 2px solid var(--shell); }
+  #work:has(#inspector[hidden]) { grid-template-rows: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
