@@ -1,10 +1,10 @@
-name: Build
+name: Release
 
+# A tag v1.2.3 builds the three systems and publishes Parked v1.2.3. The release waits for all
+# of them: if a runner fails, "Re-run failed jobs" builds what is missing and publishes.
 on:
   push:
-    branches: [main, develop]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,24 +27,17 @@ jobs:
             suffix: -macos
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    outputs:
-      name: ${{ steps.name.outputs.name }}
+    env:
+      NAME: Parked-${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
 
-      # A tag v1.2.3 gives Parked-v1.2.3 and puts 1.2.3 in the program and its installer.
-      # Any other build is named after its commit, so it cannot pass for a release.
-      - name: Choose the name
-        id: name
+      # The tag is the version: the one in the repository is only the starting value.
+      - name: Take the version from the tag
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "NAME=Parked-$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-            echo "CONFIG={\"version\":\"${GITHUB_REF_NAME#v}\"}" >> "$GITHUB_ENV"
-          else
-            echo "NAME=Parked-dev-${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
-            echo "CONFIG={}" >> "$GITHUB_ENV"
-          fi
-          grep ^NAME= "$GITHUB_ENV" | sed s/NAME/name/ >> "$GITHUB_OUTPUT"
+          sed -i.bak "s/^version = .*/version = \"${GITHUB_REF_NAME#v}\"/" Cargo.toml
+          rm Cargo.toml.bak
+          cargo update --workspace
 
       - name: Install the Linux libraries
         if: runner.os == 'Linux'
@@ -58,12 +51,12 @@ jobs:
       - name: Build the application and its installer
         if: runner.os == 'Windows'
         working-directory: crates/app
-        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --config "$CONFIG" -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci -- --locked
 
       - name: Build the AppImage and the .deb
         if: runner.os == 'Linux'
         working-directory: crates/app
-        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles appimage,deb --config "$CONFIG" -- --locked
+        run: npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles appimage,deb -- --locked
 
       # One universal .dmg for Apple Silicon and Intel.
       - name: Build the .dmg
@@ -71,7 +64,7 @@ jobs:
         working-directory: crates/app
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles dmg --target universal-apple-darwin --config "$CONFIG" -- --locked
+          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles dmg --target universal-apple-darwin -- --locked
 
       - name: Build parked-cli
         if: runner.os != 'macOS'
@@ -113,7 +106,6 @@ jobs:
   # Apart from the build, so that only this job can write to the repository.
   release:
     needs: build
-    if: startsWith(needs.build.outputs.name, 'Parked-v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -121,7 +113,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: ${{ needs.build.outputs.name }}*
+          pattern: Parked-${{ github.ref_name }}*
           merge-multiple: true
           path: dist
 

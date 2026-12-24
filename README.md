@@ -1,6 +1,6 @@
 # Parked
 
-[![Build](https://github.com/backsofangels/parked/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/build.yml)
+[![CI](https://github.com/backsofangels/parked/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/backsofangels/parked/actions/workflows/ci.yml)
 
 Parked reads Java thread dumps and tells you which threads are stuck and who is holding
 them back. It is a desktop app for Windows, macOS, and Linux, written in Rust and made to
