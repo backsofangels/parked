@@ -274,8 +274,8 @@ pub(crate) fn label(t: &Thread, severity: Severity) -> Option<&'static str> {
         || matches!(waiter, "java.util.concurrent.ForkJoinPool.awaitWork" | "java.util.TimerThread.mainLoop" | "jdk.internal.ref.CleanerImpl.run" | "java.lang.ref.Finalizer$FinalizerThread.run")
         // The reference handler of Java 8 and older.
         || at > 0 && (waiter.starts_with("java.lang.ref.Reference.") || waiter.starts_with("java.lang.ref.Reference$"))
-        // The WebSphere thread pool.
-        || at > 0 && waiter.starts_with("com.ibm.ws.util.BoundedBuffer") && frames[at..].iter().take(3).any(|f| f.ends_with(".BoundedBuffer.take") || f.ends_with(".BoundedBuffer.poll"));
+        // The thread pools of WebSphere, traditional and Liberty.
+        || at > 0 && ["com.ibm.ws.util.BoundedBuffer", "com.ibm.ws.threading.internal.BoundedBuffer"].iter().any(|b| waiter.starts_with(b)) && frames[at..].iter().take(3).any(|f| f.ends_with(".BoundedBuffer.take") || f.ends_with(".BoundedBuffer.poll"));
     idle.then_some("IDLE")
 }
 
@@ -632,6 +632,16 @@ mod tests {
         for frames in cases {
             assert_eq!(labelled(frames, Severity::Waiting), None, "{frames:?}");
         }
+    }
+
+    #[test]
+    fn labels_idle_websphere_workers() {
+        let traditional: &[&str] = &["java.lang.Object.wait", "com.ibm.ws.util.BoundedBuffer.waitGet_", "com.ibm.ws.util.BoundedBuffer.take", "com.ibm.ws.util.ThreadPool.getTask", "com.ibm.ws.util.ThreadPool$Worker.run"];
+        let liberty: &[&str] = &["sun.misc.Unsafe.park", "java.util.concurrent.locks.LockSupport.park", "com.ibm.ws.threading.internal.BoundedBuffer$GetQueueLock.await", "com.ibm.ws.threading.internal.BoundedBuffer.waitGet_", "com.ibm.ws.threading.internal.BoundedBuffer.take", "java.util.concurrent.ThreadPoolExecutor.getTask", "java.util.concurrent.ThreadPoolExecutor.runWorker"];
+        for frames in [traditional, liberty] {
+            assert_eq!(labelled(frames, Severity::Waiting), Some("IDLE"), "{frames:?}");
+        }
+        assert_eq!(labelled(&["java.lang.Object.wait", "com.ibm.ws.threading.internal.BoundedBuffer.put", "app.Main.run"], Severity::Waiting), None);
     }
 
     #[test]
