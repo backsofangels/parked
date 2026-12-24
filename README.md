@@ -39,7 +39,7 @@ application logs with dumps in the middle of other lines. A file can hold more t
 
 | Tab | Content |
 | --- | --- |
-| Diagnosis | Deadlocks, threads that hold others back, and the most common methods. |
+| Diagnosis | Deadlocks, threads that hold others back, what to do about them, and the most common methods. |
 | Threads | Every thread with its stack, its locks, and the original text of the dump. |
 | Monitors | Who holds each lock, and the tree of threads waiting behind it. |
 | Compare | The same thread or lock across dumps, with the threads that look hung. |

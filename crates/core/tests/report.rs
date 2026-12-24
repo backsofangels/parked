@@ -42,3 +42,10 @@ fn names_lock_roles_and_explains_state_letters() {
 fn one_dump_has_no_comparison() {
     assert!(!build(&["hotspot21-plain.txt"]).contains("Hang suspects"));
 }
+
+#[test]
+fn findings_say_what_to_do() {
+    let html = build(&["hotspot21-plain.txt"]);
+    assert!(html.contains("What to do:"));
+    assert!(html.contains("jcmd &lt;pid&gt; Thread.print -l") && !html.contains("<pid>"));
+}

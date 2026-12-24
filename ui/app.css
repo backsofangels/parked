@@ -189,6 +189,7 @@ input[type="checkbox"] { width: 16px; height: 16px; }
 .finding .facts .names { margin-top: 0 !important; }
 .finding + .finding { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .finding p { margin-top: 4px; overflow-wrap: anywhere; }
+.finding .advice { margin-top: 10px; }
 .finding:first-of-type h2 { font-size: 24px; }
 .names { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 10px !important; max-width: none; }
 .chain { display: flex; flex-wrap: wrap; gap: 14px 12px; margin-top: 16px; }
