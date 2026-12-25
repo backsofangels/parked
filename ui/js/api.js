@@ -8,7 +8,8 @@ export const closeDump = (id) => invoke("close_dump", { id });
 export const thread = (id, index) => invoke("thread", { id, index });
 export const search = (id, query) => invoke("search", { id, query });
 export const compare = (ids) => invoke("compare", { ids });
-export const exportReport = (ids) => invoke("export_report", { ids });
+export const flame = (id, threads = null) => invoke("flame", { id, threads });
+export const exportReport = (ids, format = "html") => invoke("export_report", { ids, format });
 export const saveSettings = (settings) => invoke("save_settings", { settings });
 export const pickFolder = () => invoke("pick_folder");
 

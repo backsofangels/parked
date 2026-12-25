@@ -17,7 +17,7 @@ export async function inspector(panel) {
 
 function header(t, current) {
   const marker = current && h("span.current", { title: "The JVM names this thread as current in this dump" }, "Current thread");
-  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), h("span.value", null, t.raw_state ? t.state_text : "State not given"), marker));
+  return h("header", null, h("h2", null, t.name), h("p", null, tag(t.severity), t.virtual === true && h("span.state-label", null, "virtual"), h("span.value", null, t.raw_state ? t.state_text : "State not given"), marker));
 }
 
 /** The same thread in every compared dump: colour is severity, a joined edge is the same stack. */
@@ -53,7 +53,7 @@ function facts(t, id, index) {
     thread: () => ["held by ", threadButton(w.owner.value, id)],
     missing: () => `held by ${w.owner.value}, which is not in this dump`,
     unowned: () => "not held by any thread",
-    unknown: () => (w.kind === "park" && !d.shows_synchronizers ? "owner not shown: take the dump with jstack -l" : "the dump names no owner"),
+    unknown: () => (w.kind === "park" && !d.shows_synchronizers && d.format !== "dumptofile" ? "owner not shown: take the dump with jstack -l" : "the dump names no owner"),
   }[w.owner.kind]();
   const row = (label, ...value) => h("div", null, h("dt", null, label), h("dd", null, value));
   return h(

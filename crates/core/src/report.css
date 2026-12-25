@@ -28,6 +28,7 @@ dd { margin: 0; }
 .blocked { background: #c81e26; color: #fff; }
 .waiting { background: #f5b700; color: #17181a; }
 .runnable { background: #1a7a42; color: #fff; }
+.unknown { background: #b9c0cc; color: #17181a; }
 .internal { background: #dfe5ee; color: #17181a; }
 .strip { display: flex; flex-wrap: wrap; margin: 16px 0; padding: 0; }
 .strip li { flex: 1 1 120px; padding: 8px 14px; }

@@ -1,0 +1,91 @@
+4242
+2026-09-15T10:00:00.000001000Z
+27+36
+
+#1 "main" RUNNABLE 2026-09-15T10:00:00.000002000Z
+    at jdk.management/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:197)
+    at VirtualDemo.main(VirtualDemo.java:55)
+
+#11 "Signal Dispatcher" RUNNABLE 2026-09-15T10:00:00.000003000Z
+
+#31 "order-writer" BLOCKED 2026-09-15T10:00:00.000004000Z
+    at VirtualDemo.nested(VirtualDemo.java:16)
+    - locked <java.lang.Object@1b6d3586>
+    - waiting to lock <java.lang.Object@4554617c>
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#32 "stock-writer" BLOCKED 2026-09-15T10:00:00.000005000Z
+    at VirtualDemo.nested(VirtualDemo.java:16)
+    - locked <java.lang.Object@4554617c>
+    - waiting to lock <java.lang.Object@1b6d3586>
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#33 "order-reader" BLOCKED 2026-09-15T10:00:00.000006000Z
+    at VirtualDemo.lambda$main$2(VirtualDemo.java:35)
+    - waiting to lock <java.lang.Object@1b6d3586>
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#34 "mailbox-consumer" WAITING 2026-09-15T10:00:00.000007000Z
+    at java.base/java.lang.Object.wait0(Native Method)
+    - waiting on <java.lang.Object@74a14482>
+    at java.base/java.lang.Object.wait(Object.java:366)
+    at VirtualDemo.lambda$main$3(VirtualDemo.java:36)
+    - locked <java.lang.Object@74a14482>
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#35 "cache-loader" TIMED_WAITING 2026-09-15T10:00:00.000008000Z
+    at java.base/java.lang.Thread.sleepNanos0(Native Method)
+    at java.base/java.lang.Thread.sleepNanos(Thread.java:509)
+    at java.base/java.lang.Thread.sleep(Thread.java:540)
+    at VirtualDemo.sleep(VirtualDemo.java:21)
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#36 "cache-reader" WAITING 2026-09-15T10:00:00.000009000Z
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    - parking to wait for <java.util.concurrent.locks.ReentrantLock$NonfairSync@1540e19d>, owner #35
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:221)
+    at java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:322)
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#37 "" TIMED_WAITING 2026-09-15T10:00:00.000010000Z
+    at java.base/java.lang.Thread.sleepNanos0(Native Method)
+    at java.base/java.lang.Thread.sleepNanos(Thread.java:509)
+    at java.base/java.lang.Thread.sleep(Thread.java:540)
+    at VirtualDemo.sleep(VirtualDemo.java:21)
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#38 "evil "<img src=x onerror=alert(1)>"" TIMED_WAITING 2026-09-15T10:00:00.000011000Z
+    at java.base/java.lang.Thread.sleepNanos0(Native Method)
+    at java.base/java.lang.Thread.sleepNanos(Thread.java:509)
+    at java.base/java.lang.Thread.sleep(Thread.java:540)
+    at VirtualDemo.sleep(VirtualDemo.java:21)
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+
+#39 "virtual-parked" virtual WAITING 2026-09-15T10:00:00.000012000Z
+    at java.base/java.lang.VirtualThread.park(VirtualThread.java:596)
+    - parking to wait for <java.util.concurrent.CountDownLatch$Sync@677327b6>
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:219)
+    at java.base/java.util.concurrent.CountDownLatch.await(CountDownLatch.java:230)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:329)
+
+#42 "" virtual TIMED_WAITING 2026-09-15T10:00:00.000013000Z
+    at java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:635)
+    at java.base/java.lang.VirtualThread.sleepNanos(VirtualThread.java:807)
+    at java.base/java.lang.Thread.sleep(Thread.java:540)
+    at VirtualDemo.sleep(VirtualDemo.java:21)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:329)
+
+#49 "virtual-spinner" virtual RUNNABLE 2026-09-15T10:00:00.000014000Z
+    at VirtualDemo.spin(VirtualDemo.java:25)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:329)
+
+#45 "" virtual WAITING 2026-09-15T10:00:00.000015000Z
+    at java.base/java.lang.VirtualThread.park(VirtualThread.java:596)
+    - parking to wait for <java.util.concurrent.locks.ReentrantLock$NonfairSync@1540e19d>, owner #35
+    at java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:322)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:329)
+
+#40 "ForkJoinPool-1-worker-1" RUNNABLE 2026-09-15T10:00:00.000016000Z
+    at java.base/java.lang.VirtualThread.runContinuation(VirtualThread.java:293)
+    at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+

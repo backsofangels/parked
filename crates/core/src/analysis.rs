@@ -4,7 +4,7 @@ use crate::report::bytes;
 use crate::server::{self, Pool, Request};
 use crate::*;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Severity of a thread, worst first. The same scale is used in every view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -16,6 +16,8 @@ pub enum Severity {
     /// Waiting for work, a signal, or time.
     Waiting,
     Runnable,
+    /// Has frames, but the dump gives no state.
+    Unknown,
     /// Belongs to the JVM and runs no Java code.
     Internal,
 }
@@ -94,7 +96,7 @@ pub struct Analysis {
 pub fn analyze(dump: &Dump) -> Analysis {
     let deadlocks = cycles(dump);
     let severity = severities(dump, &deadlocks);
-    let monitors = monitors(dump);
+    let monitors = monitors(dump, &deadlocks);
     let gc = gc_rate(dump.gc_events.iter().rev());
     let pools = server::pools(dump, &severity);
     let mut findings = findings(dump, &deadlocks, &monitors);
@@ -160,6 +162,7 @@ fn severities(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Severity> {
             _ if needs_held_lock(t) => Severity::Blocked,
             State::Blocked => Severity::Blocked,
             State::Runnable => Severity::Runnable,
+            State::Unknown => Severity::Unknown,
             _ => Severity::Waiting,
         })
         .collect();
@@ -169,7 +172,7 @@ fn severities(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Severity> {
     result
 }
 
-fn monitors(dump: &Dump) -> Vec<Monitor> {
+fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
     let mut index: HashMap<&Lock, usize> = HashMap::new();
     let mut found: Vec<Monitor> = Vec::new();
     let mut at = |lock| {
@@ -186,6 +189,11 @@ fn monitors(dump: &Dump) -> Vec<Monitor> {
             queued.push((at(&w.lock), i, w));
         }
     }
+    // dump_to_file names a lock by class and identity hash, which two objects can share.
+    let by_hash = dump.format == Format::DumpToFile;
+    // Its threads are not read at one instant either, so blocked waiters can name different owners.
+    let mut named: Vec<Option<Owner>> = vec![None; found.len()];
+    let mut disputed = vec![false; found.len()];
     for (m, i, w) in queued {
         let monitor = &mut found[m];
         let blocked = w.kind == WaitKind::Enter || needs_held_lock(&dump.threads[i]);
@@ -193,17 +201,47 @@ fn monitors(dump: &Dump) -> Vec<Monitor> {
         if blocked || monitor.blocked.is_empty() {
             monitor.owner = w.owner.clone();
         }
+        if by_hash && blocked && w.owner != Owner::Unknown {
+            disputed[m] |= *named[m].get_or_insert_with(|| w.owner.clone()) != w.owner;
+        }
         if blocked { &mut monitor.blocked } else { &mut monitor.waiting }.push(i);
     }
+    let mut claimed: Vec<Option<usize>> = vec![None; found.len()];
     for (m, i) in owned {
-        found[m].owner = Owner::Thread(i);
+        // The owner a parked thread gives by id is exact.
+        let parked = |w: &usize| dump.threads[*w].waiting.as_ref().is_some_and(|w| w.kind == WaitKind::Park && w.owner.thread().is_some());
+        if by_hash && found[m].blocked.first().is_some_and(parked) {
+            continue;
+        }
+        let first = *claimed[m].get_or_insert(i);
+        found[m].owner = if by_hash && first != i { Owner::Unknown } else { Owner::Thread(i) };
     }
-    let waiters = waiters(dump);
-    for m in &mut found {
-        m.behind = reach(&waiters, &m.blocked).len();
+    for (monitor, _) in found.iter_mut().zip(disputed).filter(|(_, disputed)| *disputed) {
+        monitor.owner = Owner::Unknown;
     }
+    set_behind(dump, deadlocks, &mut found);
     found.sort_by_key(|m| std::cmp::Reverse((m.behind, m.blocked.len(), m.waiting.len())));
     found
+}
+
+/// Counts the queue of each monitor without walking it once per monitor.
+fn set_behind(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &mut [Monitor]) {
+    let next: Vec<Option<usize>> = (0..dump.threads.len()).map(|i| waits_for(dump, i)).collect();
+    let counts = waiter_counts(&next);
+    let circular: HashSet<usize> = deadlocks.iter().flatten().copied().collect();
+    let mut waiters_of = None;
+    for m in monitors {
+        let Some(first) = m.blocked.first() else { continue };
+        m.behind = if m.blocked.iter().any(|i| next[*i] != next[*first]) {
+            // One blocked thread may then be behind another, so only a walk counts each once.
+            reach(waiters_of.get_or_insert_with(|| waiters(dump)), &m.blocked).len()
+        } else if let Some(i) = m.blocked.iter().find(|i| circular.contains(i)) {
+            // A member of a circle already counts everyone in and behind it.
+            counts[*i].1 + 1
+        } else {
+            m.blocked.iter().map(|i| counts[*i].1 + 1).sum()
+        };
+    }
 }
 
 /// For each thread, the threads that wait for it.
@@ -219,11 +257,11 @@ fn waiters(dump: &Dump) -> Vec<Vec<usize>> {
 
 /// `from` and every thread waiting for one of them, directly or not.
 fn reach(waiters: &[Vec<usize>], from: &[usize]) -> Vec<usize> {
-    let mut seen = vec![false; waiters.len()];
+    let mut seen = HashSet::new();
     let mut queue = from.to_vec();
     let mut result = Vec::new();
     while let Some(i) = queue.pop() {
-        if !std::mem::replace(&mut seen[i], true) {
+        if seen.insert(i) {
             result.push(i);
             queue.extend(&waiters[i]);
         }
@@ -421,7 +459,8 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         } else {
             "Usually only a restart ends this: a thread waiting for a synchronized lock cannot be interrupted. To stop it coming back, make every thread take these locks in the same order, or replace synchronized with ReentrantLock and use tryLock with a timeout."
         };
-        add(Level::Critical, None, title, format!("{}.{queue}", steps.join("; ")), advice, cycle.clone());
+        let confirm = if dump.format == Format::DumpToFile { " This dump is not taken at one instant: take a second one to confirm the deadlock." } else { "" };
+        add(Level::Critical, None, title, format!("{}.{queue}{confirm}", steps.join("; ")), advice, cycle.clone());
     }
     // The JVM can see cycles that the thread list does not explain.
     if dump.jvm_deadlocks.len() > deadlocks.len() {
@@ -430,6 +469,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             if !deadlocks.iter().any(|c| threads.iter().any(|t| c.contains(t))) {
                 let advice = match dump.format {
                     Format::HotSpot => "Search the dump file for \"Java-level deadlock\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
+                    Format::DumpToFile => "Take a second dump to confirm it. Then make these threads take the locks in the same order.",
                     Format::Javacore => "Search the dump file for \"Deadlock detected\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
                 };
                 add(Level::Critical, None, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), advice, threads);
@@ -478,6 +518,10 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
                 "The dump shows this lock without an owner.".into(),
                 "The lock may have been released just before the dump. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
             ),
+            Owner::Unknown if dump.format == Format::DumpToFile && m.blocked.iter().any(|i| needs_held_lock(&dump.threads[*i])) => (
+                "Threads waiting for this lock name different owners, because they were not read at one instant.".into(),
+                "Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
             Owner::Unknown => (
                 "The dump does not say who holds this lock.".into(),
                 "The lock may have just been released, or its owner may be missing from the dump, such as a virtual thread. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
@@ -524,6 +568,28 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         let detail = "Old IBM JVMs pause threads before writing the javacore and print CW for threads that were running.";
         let advice = "Judge these threads by their stack, not by their state. Take several javacores a few seconds apart to see which threads move.";
         add(Level::Note, None, "Waiting threads may have been running".into(), detail.into(), advice, vec![]);
+    }
+    // What the dump cannot show, so that silence is not read as health.
+    let missing = match (dump.shows_states, dump.shows_locks) {
+        (true, true) => None,
+        (false, true) => Some(("thread states", "A thread without a state may be running or blocked.")),
+        (true, false) => Some(("locks", "Deadlocks and lock contention cannot be seen in it.")),
+        (false, false) => Some(("thread states or locks", "Deadlocks and lock contention cannot be seen in it, and a thread may be running or blocked.")),
+    };
+    if let Some((what, detail)) = missing {
+        let advice = "Also take a dump with jcmd <pid> Thread.print -l. It shows states and locks, but only for platform threads.";
+        add(Level::Note, None, format!("This dump gives no {what}"), detail.into(), advice, vec![]);
+    }
+    if dump.format == Format::DumpToFile {
+        let detail = "The JVM keeps running while it writes a dump_to_file, so two stacks may show different moments.";
+        let advice = "Take two or more dumps a few seconds apart and trust what stays the same.";
+        add(Level::Note, None, "Threads are not captured at one instant".into(), detail.into(), advice, vec![]);
+    }
+    if dump.omitted_threads > 0 {
+        let title = format!("{} not shown", count(dump.omitted_threads, "thread"));
+        let detail = "Every number and finding here leaves them out.";
+        let advice = "Check the dump file for threads that are cut off or damaged. A very large file is only read in part, and virtual threads that the JVM does not list are only counted.";
+        add(Level::Note, None, title, detail.into(), advice, vec![]);
     }
     found
 }

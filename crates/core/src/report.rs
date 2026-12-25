@@ -5,13 +5,17 @@ use crate::compare::{Comparison, compare};
 use crate::*;
 use std::fmt::{Display, Formatter, Result};
 
-const SEVERITIES: [(Severity, &str, &str); 5] = [
+const SEVERITIES: [(Severity, &str, &str); 6] = [
     (Severity::Deadlocked, "deadlocked", "Deadlocked"),
     (Severity::Blocked, "blocked", "Blocked"),
     (Severity::Waiting, "waiting", "Waiting"),
     (Severity::Runnable, "runnable", "Runnable"),
+    (Severity::Unknown, "unknown", "Unknown"),
     (Severity::Internal, "internal", "No Java stack"),
 ];
+
+/// Threads per dump, and hang suspects, that the report writes out. More makes a browser crawl.
+const LISTED: usize = 10_000;
 
 /// Text from a dump. Every value that does not come from this file goes through it.
 struct Text<T>(T);
@@ -71,17 +75,29 @@ pub fn report(dumps: &[(&Dump, &Analysis)]) -> String {
         out += &format!("<li><a href=\"#d{d}\">{}</a></li>", Text(title(dump)));
     }
     out += "</ul></nav></header><main>\n";
+    // Which threads each section lists, chosen first so that no link leads nowhere.
+    let listed: Vec<(Vec<usize>, Vec<bool>)> = dumps
+        .iter()
+        .map(|(dump, analysis)| {
+            let mut order: Vec<usize> = (0..dump.threads.len()).collect();
+            order.sort_by_key(|i| analysis.severity[*i]);
+            order.truncate(LISTED);
+            let mut has = vec![false; dump.threads.len()];
+            order.iter().for_each(|i| has[*i] = true);
+            (order, has)
+        })
+        .collect();
     if dumps.len() > 1 {
-        comparison(&mut out, dumps, &compare(dumps));
+        comparison(&mut out, dumps, &compare(dumps), &listed);
     }
     for (d, (dump, analysis)) in dumps.iter().enumerate() {
-        section(&mut out, d, dump, analysis);
+        section(&mut out, d, dump, analysis, &listed[d]);
     }
     out += "</main></body></html>\n";
     out
 }
 
-fn comparison(out: &mut String, dumps: &[(&Dump, &Analysis)], c: &Comparison) {
+fn comparison(out: &mut String, dumps: &[(&Dump, &Analysis)], c: &Comparison, listed: &[(Vec<usize>, Vec<bool>)]) {
     *out += "<section id=\"compare\"><h2>Comparison</h2><dl>";
     if let Some(s) = c.seconds {
         *out += &format!("<dt>Time covered</dt><dd>{s:.1} s</dd>");
@@ -94,27 +110,38 @@ fn comparison(out: &mut String, dumps: &[(&Dump, &Analysis)], c: &Comparison) {
 
     *out += "<h3>Hang suspects</h3>";
     let suspects: Vec<_> = c.threads.iter().filter(|r| r.suspect.is_some()).collect();
-    if suspects.is_empty() {
+    if c.mixed_formats {
+        *out += "<p>Threads cannot be matched between these formats. Compare dumps of one format.</p>";
+    } else if suspects.is_empty() {
         *out += "<p>No thread keeps the same suspicious stack in every dump.</p>";
     } else {
         *out += &format!("<div class=\"scroll\"><table><thead><tr><th scope=\"col\">Thread</th><th scope=\"col\">Why</th>{head}</tr></thead><tbody>");
-        for r in suspects {
+        let more = suspects.len().saturating_sub(LISTED);
+        for r in suspects.into_iter().take(LISTED) {
             *out += &format!("<tr><td>{}</td><td>{}</td>", Text(&r.name), r.suspect.unwrap_or_default());
             for (d, cell) in r.cells.iter().enumerate() {
                 let Some(x) = cell else { continue }; // a suspect exists in every dump
-                *out += &format!("<td><a href=\"#d{d}-t{}\">{}</a> <span class=\"value\">{}</span></td>", x.thread, tag(x.severity), Text(short_method(x.top.as_deref().unwrap_or_default())));
+                let mut mark = tag(x.severity);
+                if listed[d].1[x.thread] {
+                    mark = format!("<a href=\"#d{d}-t{}\">{mark}</a>", x.thread);
+                }
+                *out += &format!("<td>{mark} <span class=\"value\">{}</span></td>", Text(short_method(x.top.as_deref().unwrap_or_default())));
             }
             *out += "</tr>";
         }
         *out += "</tbody></table></div>";
+        if more > 0 {
+            *out += &format!("<p>{more} more suspects are not listed.</p>");
+        }
     }
 
     if !c.monitors.is_empty() {
         *out += &format!("<h3>Monitors</h3><div class=\"scroll\"><table><thead><tr><th scope=\"col\">Lock</th>{head}</tr></thead><tbody>");
         for r in &c.monitors {
             *out += &format!("<tr><td>{} <span class=\"value\">{}</span></td>", Text(short(&r.lock.class)), Text(&r.lock.id));
-            for cell in &r.cells {
+            for (cell, (dump, _)) in r.cells.iter().zip(dumps) {
                 *out += &match cell {
+                    _ if !dump.shows_locks => "<td>Not given</td>".to_string(),
                     None => "<td>Not in use</td>".to_string(),
                     Some(m) => format!("<td>{} blocked, {} waiting<br>{}</td>", m.blocked, m.waiting, m.owner.as_ref().map_or("No owner".into(), |o| format!("Held by {}", Text(o)))),
                 };
@@ -138,9 +165,12 @@ fn gc_facts(gc: &analysis::GcRate) -> String {
     )
 }
 
-fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
-    let link = |i: usize| format!("<a href=\"#d{d}-t{i}\">{}</a>", Text(&dump.threads[i].name));
-    // Lists name at most this many threads; every thread is in the stack list.
+fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis, (order, listed): &(Vec<usize>, Vec<bool>)) {
+    let link = |i: usize| {
+        let name = Text(&dump.threads[i].name);
+        if listed[i] { format!("<a href=\"#d{d}-t{i}\">{name}</a>") } else { name.to_string() }
+    };
+    // Lists name at most this many threads.
     let links = |threads: &[usize]| {
         let shown: Vec<String> = threads.iter().take(50).map(|i| link(*i)).collect();
         let more = threads.len() - shown.len();
@@ -158,7 +188,9 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     *out += "</dl><ul class=\"strip\">";
     for (severity, class, label) in SEVERITIES {
         let n = analysis.severity.iter().filter(|s| **s == severity).count();
-        *out += &format!("<li class=\"{class}\"><b>{n}</b>{label}</li>");
+        if n > 0 || severity != Severity::Unknown {
+            *out += &format!("<li class=\"{class}\"><b>{n}</b>{label}</li>");
+        }
     }
     *out += "</ul><h3>Findings</h3>";
     if analysis.findings.is_empty() {
@@ -231,9 +263,11 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     }
 
     *out += "<h3>All threads</h3>";
-    let mut order: Vec<usize> = (0..dump.threads.len()).collect();
-    order.sort_by_key(|i| analysis.severity[*i]);
-    for i in order {
+    let more = dump.threads.len() - order.len();
+    if more > 0 {
+        *out += &format!("<p>The {LISTED} most severe threads are listed. {more} more are not.</p>");
+    }
+    for &i in order {
         let t = &dump.threads[i];
         let stack: Vec<&str> = t.stack.iter().map(|l| l.text.as_str()).collect();
         // Browsers open a closed <details> when a link leads to something inside it.
