@@ -189,6 +189,11 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
             queued.push((at(&w.lock), i, w));
         }
     }
+    // dump_to_file names a lock by class and identity hash, which two objects can share.
+    let by_hash = dump.format == Format::DumpToFile;
+    // Its threads are not read at one instant either, so blocked waiters can name different owners.
+    let mut named: Vec<Option<Owner>> = vec![None; found.len()];
+    let mut disputed = vec![false; found.len()];
     for (m, i, w) in queued {
         let monitor = &mut found[m];
         let blocked = w.kind == WaitKind::Enter || needs_held_lock(&dump.threads[i]);
@@ -196,10 +201,11 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
         if blocked || monitor.blocked.is_empty() {
             monitor.owner = w.owner.clone();
         }
+        if by_hash && blocked && w.owner != Owner::Unknown {
+            disputed[m] |= *named[m].get_or_insert_with(|| w.owner.clone()) != w.owner;
+        }
         if blocked { &mut monitor.blocked } else { &mut monitor.waiting }.push(i);
     }
-    // dump_to_file names a lock by class and identity hash, which two objects can share.
-    let by_hash = dump.format == Format::DumpToFile;
     let mut claimed: Vec<Option<usize>> = vec![None; found.len()];
     for (m, i) in owned {
         // The owner a parked thread gives by id is exact.
@@ -209,6 +215,9 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
         }
         let first = *claimed[m].get_or_insert(i);
         found[m].owner = if by_hash && first != i { Owner::Unknown } else { Owner::Thread(i) };
+    }
+    for (monitor, _) in found.iter_mut().zip(disputed).filter(|(_, disputed)| *disputed) {
+        monitor.owner = Owner::Unknown;
     }
     set_behind(dump, deadlocks, &mut found);
     found.sort_by_key(|m| std::cmp::Reverse((m.behind, m.blocked.len(), m.waiting.len())));

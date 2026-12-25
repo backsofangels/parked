@@ -109,6 +109,9 @@ fn doubtful_owners_hold_nothing() {
     assert_eq!(named(&d, "blocked").waiting.as_ref().unwrap().owner, Owner::Unknown);
     assert_eq!(named(&d, "w5").waiting.as_ref().unwrap().owner, Owner::Thread(4));
     assert_eq!(named(&d, "w6").waiting.as_ref().unwrap().owner, Owner::Thread(5));
+    let monitors = analyze(&d).monitors;
+    let disputed = monitors.iter().find(|m| m.lock.id == "S@2").unwrap();
+    assert_eq!((&disputed.owner, disputed.blocked.len()), (&Owner::Unknown, 2));
 }
 
 #[test]
