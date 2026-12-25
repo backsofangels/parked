@@ -100,7 +100,10 @@ export function breakable(text) {
 export const plural = (n, noun) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Class.method for package.Class.method */
-export const shortMethod = (m) => (m ? m.split(".").slice(-2).join(".") : "No Java stack");
+// Lambda and hidden classes carry an address ("Lab$$Lambda$4/0x00007f.run") that would push the class out.
+const HIDDEN = /(?<=\$\$Lambda)\$\d+|[./]0x[0-9a-f]+(?=\.)|\/\d+(?=\.)/g;
+export const shortMethod = (m) => (m ? m.replace(HIDDEN, "").split(".").slice(-2).join(".") : "No Java stack");
+console.assert(shortMethod("app.Lab$$Lambda$4.0x0000000000000000.run") === "Lab$$Lambda.run" && shortMethod("app.Lab$$Lambda/0x00007f.run") === "Lab$$Lambda.run", "lambda frame");
 
 /** ReentrantLock for java.util.concurrent.locks.ReentrantLock$NonfairSync */
 export const shortClass = (c) => c.split(".").pop().replace(/\$(Nonf|F)airSync$/, "") || "Unknown lock";
