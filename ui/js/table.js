@@ -1,6 +1,8 @@
 import { h, icon } from "./dom.js";
 
 const ROW = 32;
+// One for all comparisons: localeCompare with options is slow on 100k rows.
+const collator = new Intl.Collator("en", { numeric: true });
 
 /**
  * Table that only draws the visible rows, so ten thousand threads scroll freely.
@@ -25,7 +27,7 @@ export function table({ label, columns, rows, sort, onsort, onpick, isPicked, em
   if (sort) {
     const { value } = columns.find((c) => c.key === sort.key);
     const sign = sort.down ? -1 : 1;
-    const compare = (a, b) => (typeof a === "string" ? a.localeCompare(b, "en", { numeric: true }) : a - b);
+    const compare = (a, b) => (typeof a === "string" ? collator.compare(a, b) : a - b);
     rows = [...rows].sort((a, b) => sign * compare(value(a), value(b)));
   }
 
