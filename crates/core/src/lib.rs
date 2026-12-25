@@ -1,7 +1,11 @@
 //! Reads Java thread dumps (IBM/OpenJ9 javacores and HotSpot) and explains them.
 
 pub mod analysis;
+pub mod archive;
 pub mod compare;
+mod dump_file;
+pub mod export;
+pub mod flame;
 mod hotspot;
 mod javacore;
 mod mask;
@@ -18,6 +22,8 @@ use std::collections::HashMap;
 pub enum Format {
     HotSpot,
     Javacore,
+    /// `jcmd <pid> Thread.dump_to_file`, text or JSON.
+    DumpToFile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -110,6 +116,12 @@ pub struct Thread {
     pub holds: Vec<Lock>,
     /// First and last line in the source file, 1-based.
     pub lines: (usize, usize),
+    /// None when the dump does not say.
+    #[serde(rename = "virtual")]
+    pub is_virtual: Option<bool>,
+    /// Byte range in the source file, used instead of `lines` to show the source. JSON only.
+    #[serde(skip)]
+    pub span: Option<(usize, usize)>,
 }
 
 impl Thread {
@@ -128,6 +140,8 @@ impl Thread {
             waiting: None,
             holds: Vec::new(),
             lines: (line, line),
+            is_virtual: None,
+            span: None,
         }
     }
 
@@ -243,6 +257,12 @@ pub struct Dump {
     pub jvm_deadlocks: Vec<Vec<String>>,
     /// False when the dump cannot show who owns `java.util.concurrent` locks.
     pub shows_synchronizers: bool,
+    /// False when the dump gives no thread states.
+    pub shows_states: bool,
+    /// False when the dump gives no locks.
+    pub shows_locks: bool,
+    /// Threads of the file that are not in `threads`.
+    pub omitted_threads: usize,
 }
 
 impl Dump {
@@ -271,6 +291,9 @@ impl Dump {
             gc_events: Vec::new(),
             jvm_deadlocks: Vec::new(),
             shows_synchronizers: false,
+            shows_states: true,
+            shows_locks: true,
+            omitted_threads: 0,
         }
     }
 
@@ -357,6 +380,7 @@ pub fn decode(bytes: &[u8]) -> String {
 pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let mut dumps = javacore::parse(path, text);
     dumps.extend(hotspot::parse(path, text));
+    dumps.extend(dump_file::parse(path, text));
     dumps.retain(|d| !d.threads.is_empty());
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let many = dumps.len() > 1;
@@ -367,10 +391,25 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     dumps
 }
 
-/// Reads and parses one file.
+/// The path of an archive entry, as `Dump::path` shows it.
+fn entry_path(file: &str, entry: Option<&str>) -> String {
+    entry.map_or_else(|| file.to_string(), |name| format!("{file}!/{name}"))
+}
+
+/// Reads and parses one file or archive. An entry that cannot be read fails the whole call.
 pub fn load(path: &std::path::Path) -> Result<Vec<Dump>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("Cannot read the file: {e}"))?;
-    let dumps = parse(&path.to_string_lossy(), &decode(&bytes));
+    let file = path.to_string_lossy();
+    let (mut dumps, mut failure) = (Vec::new(), None);
+    archive::unpack(bytes, &mut |name, data| match data {
+        Ok(bytes) => dumps.extend(parse(&entry_path(&file, name), &decode(&bytes))),
+        Err(e) => {
+            failure.get_or_insert(format!("{}: {e}", entry_path(&file, name)));
+        }
+    })?;
+    if let Some(e) = failure {
+        return Err(e);
+    }
     if dumps.is_empty() {
         return Err("No Java thread dump found in this file.".into());
     }

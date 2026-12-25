@@ -15,6 +15,9 @@ export function applyColours(colours) {
   for (const [s] of SEVERITIES) paint(document.documentElement, s, colours[s], defaults[s]);
 }
 
+/** Stub: theme is "system", "light" or "dark". */
+export function applyTheme(theme) {}
+
 /** Only frames confirmed to exist in WebSphere. Top frame first. */
 const WEBSPHERE = [
   { name: "WebSphere: connection pool", description: "In the connection pool, waiting for a connection or creating one", frames: "com.ibm.ejs.j2c.FreePool.createOrWaitForConnection" },
