@@ -1,7 +1,6 @@
 import { flame as load } from "./api.js";
 import { fill, h, plural, shortMethod } from "./dom.js";
 
-const ROW = 23; // same as the box top in flame.css
 const MAX_BOXES = 3000;
 const MIN_PX = 2;
 const LABEL_PX = 40;
