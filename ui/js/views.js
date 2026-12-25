@@ -238,6 +238,9 @@ function showFrame(threads, method) {
 
 // Monitors
 
+/** A dump_to_file with locks but no park owner (all of JDK 25) shows no j.u.c. contention. */
+export const noParkOwners = (d) => d.format === "dumptofile" && d.shows_locks && !d.shows_synchronizers;
+
 function monitors(d) {
   if (!d.shows_locks) return h("div.page", null, h("p.empty", null, "This dump does not record locks."));
   const all = d.analysis.monitors;
@@ -302,7 +305,8 @@ function monitors(d) {
       h("label.check", null, h("input", { type: "checkbox", "data-key": "all-monitors", checked: state.allMonitors, onchange: (e) => update({ allMonitors: e.target.checked }) }), "Include locks that block nobody"),
       h("span.count", null, plural(list.length, "lock")),
     ),
-    list.length === 0 && h("p.empty", null, "No thread is blocked on a lock in this dump."),
+    noParkOwners(d) && h("p", null, "j.u.c. owners not given: threads queued on a java.util.concurrent lock are not counted as blocked here."),
+    list.length === 0 && h("p.empty", null, noParkOwners(d) ? "No thread is blocked on a monitor in this dump." : "No thread is blocked on a lock in this dump."),
     list.slice(0, 300).map((m) =>
       h(
         "section.monitor",
@@ -330,14 +334,16 @@ function pools(d) {
   const filter = (key, label, text, threads) =>
     h("button.thread", { "data-key": key, title: `Show these threads`, onclick: () => show("threads", { only: { label, threads: new Set(threads) }, torn: [] }) }, text);
   const number = (n) => h("td.numeric.value", null, n.toLocaleString("en"));
+  // Without states a thread may be blocked or busy: a 0 would claim it is neither.
+  const stated = (n) => (d.shows_states ? number(n) : h("td.numeric", null, h("span.none", null, "Not given")));
   const head = (names, numbers) => h("thead", null, h("tr", null, names.map((n) => h("th", { scope: "col" }, n)), numbers.map((n) => h("th.numeric", { scope: "col" }, n))));
   return h(
     "div.page.wide",
     null,
     pools.length > 0 && [
       heading("Thread pools"),
-      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, or waiting for connections (LISTEN, KEEP-ALIVE)."),
-      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy), number(p.other))))),
+      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, waiting for connections (LISTEN, KEEP-ALIVE), or a state the dump does not give."),
+      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), stated(p.blocked), stated(p.busy), number(p.other))))),
       unlisted(pools, "pool"),
     ],
     requests.length > 0 && [
