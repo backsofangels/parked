@@ -16,6 +16,8 @@ pub enum Severity {
     /// Waiting for work, a signal, or time.
     Waiting,
     Runnable,
+    /// Has frames, but the dump gives no state.
+    Unknown,
     /// Belongs to the JVM and runs no Java code.
     Internal,
 }
@@ -430,6 +432,7 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
             if !deadlocks.iter().any(|c| threads.iter().any(|t| c.contains(t))) {
                 let advice = match dump.format {
                     Format::HotSpot => "Search the dump file for \"Java-level deadlock\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
+                    Format::DumpToFile => "Take a second dump to confirm it. Then make these threads take the locks in the same order.",
                     Format::Javacore => "Search the dump file for \"Deadlock detected\": that section names each lock and the thread that holds it. Then make these threads take the locks in the same order.",
                 };
                 add(Level::Critical, None, format!("The JVM reports a deadlock of {}", count(names.len(), "thread")), names.join(", "), advice, threads);

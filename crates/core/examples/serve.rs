@@ -17,6 +17,10 @@ fn invoke(session: &mut Session, files: &[String], command: &str, args: Value) -
         "thread" => json!(session.thread(id, args["index"].as_u64().unwrap_or(0) as usize)),
         "search" => json!(session.search(id, args["query"].as_str().unwrap_or(""))),
         "compare" => json!(session.compare(&serde_json::from_value::<Vec<usize>>(args["ids"].clone()).unwrap_or_default())),
+        "flame" => {
+            let threads: Option<Vec<usize>> = serde_json::from_value(args["threads"].clone()).map_err(|e| e.to_string())?;
+            json!(session.flame(id, threads.as_deref()))
+        }
         "export_report" | "pick_folder" => Value::Null,
         _ => {
             if command == "close_dump" {

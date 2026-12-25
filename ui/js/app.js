@@ -1,7 +1,7 @@
 import * as api from "./api.js";
 import { SEVERITIES, SEVERITY, fill, h, icon, plural } from "./dom.js";
 import { inspector } from "./inspector.js";
-import { applyColours, openOptions } from "./options.js";
+import { applyColours, applyTheme, openOptions } from "./options.js";
 import { VIEWS, welcome } from "./views.js";
 
 /** Everything the interface shows follows from this object. */
@@ -98,6 +98,7 @@ export function apply({ dumps, failures, settings }) {
   state.dumps = dumps;
   state.failures = failures;
   state.settings = settings;
+  applyTheme(settings.theme);
   applyColours(settings.colors);
 }
 

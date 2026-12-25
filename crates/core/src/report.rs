@@ -5,11 +5,12 @@ use crate::compare::{Comparison, compare};
 use crate::*;
 use std::fmt::{Display, Formatter, Result};
 
-const SEVERITIES: [(Severity, &str, &str); 5] = [
+const SEVERITIES: [(Severity, &str, &str); 6] = [
     (Severity::Deadlocked, "deadlocked", "Deadlocked"),
     (Severity::Blocked, "blocked", "Blocked"),
     (Severity::Waiting, "waiting", "Waiting"),
     (Severity::Runnable, "runnable", "Runnable"),
+    (Severity::Unknown, "unknown", "Unknown"),
     (Severity::Internal, "internal", "No Java stack"),
 ];
 
@@ -158,7 +159,9 @@ fn section(out: &mut String, d: usize, dump: &Dump, analysis: &Analysis) {
     *out += "</dl><ul class=\"strip\">";
     for (severity, class, label) in SEVERITIES {
         let n = analysis.severity.iter().filter(|s| **s == severity).count();
-        *out += &format!("<li class=\"{class}\"><b>{n}</b>{label}</li>");
+        if n > 0 || severity != Severity::Unknown {
+            *out += &format!("<li class=\"{class}\"><b>{n}</b>{label}</li>");
+        }
     }
     *out += "</ul><h3>Findings</h3>";
     if analysis.findings.is_empty() {
