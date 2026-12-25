@@ -271,3 +271,21 @@ fn a_long_word_secret_is_hidden_inside_a_path() {
     let html = masked("java Main https://host/hook/QWERTYUIOPASDFGHJKLZXCV", &[], &["API_KEY=QWERTYUIOPASDFGHJKLZXCV"]);
     assert!(!html.contains("QWERTY"), "{html}");
 }
+
+#[test]
+fn a_huge_report_is_capped_and_has_no_dead_links() {
+    // Every thread is a hang suspect in the same method; only the last one is deadlock-free but blocked.
+    let mut text = String::from("2024-01-02 03:04:05\nFull thread dump X (1):\n\n");
+    for i in 0..10_050 {
+        text += &format!("\"worker-{i}\" #{i} prio=5 tid=0x{i:x} nid=0x1 runnable\n   java.lang.Thread.State: RUNNABLE\n\tat app.Main.run(Main.java:1)\n\n");
+    }
+    let dump = dump_core::parse("big.txt", &text).remove(0);
+    let analysis = dump_core::analysis::analyze(&dump);
+    let html = report(&[(&dump, &analysis), (&dump, &analysis)]);
+    assert!(html.contains("50 more are not.") && html.contains("50 more suspects are not listed."));
+    assert_eq!(html.matches("<details><summary><span").count(), 20_000);
+    let ids: std::collections::HashSet<&str> = html.split("id=\"").skip(1).map(|s| s.split('"').next().unwrap()).collect();
+    for target in html.split("href=\"#").skip(1).map(|s| s.split('"').next().unwrap()) {
+        assert!(ids.contains(target), "{target}");
+    }
+}

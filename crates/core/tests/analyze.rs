@@ -398,3 +398,137 @@ fn groups_requests_by_servlet() {
         ]
     );
 }
+
+/// One thread with one frame, to copy into hand-made dumps.
+fn template() -> Dump {
+    let text = "2024-01-02 03:04:05\nFull thread dump X (1):\n\n\"t\" #1 prio=5 tid=0x1 nid=0x1 runnable\n   java.lang.Thread.State: RUNNABLE\n\tat app.Main.run(Main.java:1)\n\n";
+    dump_core::parse("t.txt", text).remove(0)
+}
+
+fn with_threads(n: usize, set: impl Fn(usize, &mut Thread)) -> Dump {
+    let mut dump = template();
+    let base = dump.threads.remove(0);
+    dump.threads = (0..n)
+        .map(|i| {
+            let mut t = base.clone();
+            (t.name, t.id) = (format!("t{i}"), format!("#{i}"));
+            set(i, &mut t);
+            t
+        })
+        .collect();
+    dump
+}
+
+fn lock(id: usize) -> Lock {
+    Lock { id: format!("{id:x}"), class: "app.Lock".into() }
+}
+
+fn blocked_on(t: &mut Thread, id: usize, owner: Owner) {
+    t.state = State::Blocked;
+    t.waiting = Some(Wait { lock: lock(id), kind: WaitKind::Enter, owner });
+}
+
+#[test]
+fn queue_sizes_match_a_walk_of_every_queue() {
+    let mut seed = 1u64;
+    let mut random = move |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    for _ in 0..500 {
+        // Mostly one owner per lock, sometimes another or none; circles and self-waits occur.
+        let owners: Vec<usize> = (0..4).map(|_| random(8)).collect();
+        let waits: Vec<Option<(usize, Option<usize>)>> = (0..8)
+            .map(|_| {
+                let l = random(6);
+                (l < 4).then(|| (l, match random(8) {
+                    0 => None,
+                    1 => Some(random(8)),
+                    _ => Some(owners[l]),
+                }))
+            })
+            .collect();
+        let dump = with_threads(8, |i, t| {
+            if let Some((l, owner)) = waits[i] {
+                blocked_on(t, l, owner.map_or(Owner::Unknown, Owner::Thread));
+            }
+        });
+        for m in analyze(&dump).monitors {
+            let mut behind: Vec<usize> = m.blocked.clone();
+            let mut at = 0;
+            while at < behind.len() {
+                for (i, wait) in waits.iter().enumerate() {
+                    if wait.and_then(|w| w.1) == Some(behind[at]) && !behind.contains(&i) {
+                        behind.push(i);
+                    }
+                }
+                at += 1;
+            }
+            assert_eq!(m.behind, behind.len(), "{waits:?} {:?}", m.lock);
+        }
+    }
+}
+
+#[test]
+fn a_hundred_thousand_locks_in_one_chain_stay_fast() {
+    const N: usize = 100_000;
+    // Thread i holds lock i and needs lock i - 1.
+    let chain = |shift: usize| {
+        with_threads(N, |i, t| {
+            t.holds = vec![lock(i + shift)];
+            if i > 0 {
+                blocked_on(t, i - 1 + shift, Owner::Thread(i - 1));
+            }
+        })
+    };
+    // Every lock has a new address in the second dump, so only its owner identifies it.
+    let (first, second) = (chain(0), chain(N));
+    let start = std::time::Instant::now();
+    let (a, b) = (analyze(&first), analyze(&second));
+    let c = compare(&[(&first, &a), (&second, &b)]);
+    let same = compare(&[(&first, &a), (&first, &a)]);
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    assert_eq!(a.monitors[0].behind, N - 1);
+    assert_eq!((c.monitors.len(), same.monitors.len()), (N - 1, N - 1));
+}
+
+#[test]
+fn a_dump_without_states_or_locks_claims_no_health() {
+    let mut dump = with_threads(4, |i, t| {
+        t.name = format!("WebContainer : {i}");
+        (t.state, t.raw_state) = (State::Unknown, String::new());
+    });
+    (dump.format, dump.shows_states, dump.shows_locks, dump.omitted_threads) = (Format::DumpToFile, false, false, 2);
+    let a = analyze(&dump);
+    assert!(a.severity.iter().all(|s| *s == Severity::Unknown));
+    assert_eq!((a.pools[0].other, a.pools[0].busy), (4, 0));
+    let titles: Vec<_> = a.findings.iter().map(|f| f.title.as_str()).collect();
+    assert_eq!(titles, ["This dump gives no thread states or locks", "Threads are not captured at one instant", "2 threads of the file not shown"]);
+    let c = compare(&[(&dump, &a), (&dump, &a)]);
+    assert!(c.threads.iter().all(|r| r.suspect == Some("Same stack in every dump")));
+}
+
+#[test]
+fn a_shared_identity_hash_gives_no_owner() {
+    let mut dump = with_threads(3, |i, t| match i {
+        0 | 1 => t.holds = vec![lock(7)],
+        _ => blocked_on(t, 7, Owner::Unknown),
+    });
+    assert_eq!(analyze(&dump).monitors[0].owner, Owner::Thread(1));
+    dump.format = Format::DumpToFile;
+    assert_eq!(analyze(&dump).monitors[0].owner, Owner::Unknown);
+    dump.threads[2].waiting = Some(Wait { lock: lock(7), kind: WaitKind::Park, owner: Owner::Thread(0) });
+    assert_eq!(analyze(&dump).monitors[0].owner, Owner::Thread(0));
+}
+
+#[test]
+fn neither_cpu_nor_time_goes_backwards() {
+    let first = with_threads(1, |_, t| t.cpu_ms = Some(50.0));
+    let mut second = with_threads(1, |_, t| t.cpu_ms = Some(20.0));
+    let a = analyze(&first);
+    let c = compare(&[(&first, &a), (&second, &a)]);
+    assert_eq!((c.threads[0].cpu_delta_ms, c.seconds), (None, Some(0.0)));
+    assert_eq!(c.threads[0].suspect, Some("Runnable at the same frame"));
+    second.format = Format::DumpToFile;
+    assert_eq!(compare(&[(&first, &a), (&second, &a)]).seconds, None);
+}
