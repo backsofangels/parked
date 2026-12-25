@@ -125,10 +125,11 @@ impl Session {
     fn add_file(&mut self, file: &str, bytes: Vec<u8>, failures: &mut Vec<Failure>) {
         let before = failures.len();
         let mut found = false;
+        let mut room = MAX_LINES;
         let unpacked = archive::unpack(bytes, &mut |name, data| {
             let path = entry_path(file, name);
             match data {
-                Ok(bytes) => found |= self.add(file, &path, &decode(&bytes)),
+                Ok(bytes) => found |= self.add(file, &path, &decode(&bytes), &mut room),
                 Err(message) => failures.push(Failure { path, message, settings: false }),
             }
         });
@@ -140,8 +141,8 @@ impl Session {
         failures.push(Failure { path: file.to_string(), message, settings: false });
     }
 
-    fn add(&mut self, file: &str, path: &str, text: &str) -> bool {
-        let dumps = parse(path, text);
+    fn add(&mut self, file: &str, path: &str, text: &str, room: &mut usize) -> bool {
+        let dumps = parse_capped(path, text, room);
         let found = !dumps.is_empty();
         let text: Arc<str> = text.into();
         for dump in dumps {
@@ -300,7 +301,7 @@ mod tests {
     fn pools_and_requests_reach_the_interface() {
         let thread = |n| format!("\"WebContainer : {n}\" #{n} prio=5 tid=0x{n} nid=0x1 runnable\n   java.lang.Thread.State: RUNNABLE\n\tat app.Dao.load(Dao.java:1)\n\tat app.Shop.doGet(Shop.java:1)\n\tat javax.servlet.http.HttpServlet.service(HttpServlet.java:1)\n\n");
         let mut s = Session::default();
-        assert!(s.add("x", "x", &format!("Full thread dump X (1):\n\n{}{}", thread(1), thread(2))));
+        assert!(s.add("x", "x", &format!("Full thread dump X (1):\n\n{}{}", thread(1), thread(2)), &mut { MAX_LINES }));
         let view = serde_json::to_value(s.dumps()).unwrap();
         assert_eq!(view[0]["analysis"]["pools"], serde_json::json!([{ "name": "WebContainer", "total": 2, "idle": 0, "blocked": 0, "other": 0, "busy": 2, "threads": [0, 1] }]));
         assert_eq!(view[0]["analysis"]["requests"], serde_json::json!([{ "label": "app.Shop", "is_method": false, "app": "app.Dao.load", "app_threads": 2, "threads": [0, 1] }]));
@@ -309,7 +310,7 @@ mod tests {
     #[test]
     fn heap_sizes_and_failed_allocation_reach_the_interface() {
         let mut s = Session::default();
-        assert!(s.add("x", "x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n2CIUSERARG               -Xsoftmx512\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n"));
+        assert!(s.add("x", "x", "0SECTION       TITLE subcomponent dump routine\n2CIUSERARG               -Xmx1k\n2CIUSERARG               -Xsoftmx512\n3STHSTTYPE     1:2:3:4 GMT j9mm.100 -   J9AllocateObject() returning NULL! 16 bytes requested for object of class 1 from memory space 'Flat' id=2\n3XMTHREADINFO      \"t\" J9VMThread:0x1, state:R, prio=5\n", &mut { MAX_LINES }));
         let view = serde_json::to_value(s.dumps()).unwrap();
         assert_eq!(view[0]["max_heap"], 1024);
         assert!(view[0]["initial_heap"].is_null());
@@ -349,7 +350,7 @@ mod tests {
             "Full thread dump OpenJDK 64-Bit Server VM (21 mixed mode):\n\n\"holder\" #1 prio=5 tid=0x1 nid=0x1 waiting on condition\n{worker}\t- locked <0x9> (a java.lang.Object)\n\n\"free\" #2 prio=5 tid=0x2 nid=0x2 waiting on condition\n{worker}\n\"queued\" #3 prio=5 tid=0x3 nid=0x3 waiting for monitor entry\n   java.lang.Thread.State: BLOCKED\n\tat app.A.run(A.java:1)\n\t- waiting to lock <0x9> (a java.lang.Object)\n"
         );
         let mut s = Session::default();
-        assert!(s.add("x", "x", &text));
+        assert!(s.add("x", "x", &text, &mut { MAX_LINES }));
         let threads = &s.dumps()[0].threads;
         assert_eq!(threads.iter().map(|t| (t.waiters, t.label)).collect::<Vec<_>>(), [(1, None), (0, Some("IDLE")), (0, None)]);
     }

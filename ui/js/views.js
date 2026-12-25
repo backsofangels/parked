@@ -415,7 +415,8 @@ function compareView() {
       h("div.switch", { role: "group", "aria-label": "Compare" }, mode("Threads", false), mode("Monitors", true)),
       !state.compareMonitors && !single && h("label.check", null, h("input", { type: "checkbox", "data-key": "suspects", checked: state.suspectsOnly, onchange: (e) => update({ suspectsOnly: e.target.checked }) }), "Hang suspects only"),
     ),
-    c.mixed_formats && h("p.empty", null, UNMATCHED),
+    // With "Hang suspects only", the empty table already says it.
+    c.mixed_formats && (state.compareMonitors || !state.suspectsOnly) && h("p.empty", null, UNMATCHED),
     h("div.fill", null, state.compareMonitors ? compareMonitors(c, dumps) : compareThreads(c, dumps)),
   ];
 }

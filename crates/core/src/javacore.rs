@@ -17,11 +17,12 @@ struct Locks {
     queued: Vec<Queued>,
 }
 
-pub fn parse(path: &str, text: &str) -> Vec<Dump> {
-    parse_capped(path, text, MAX_LINES)
+#[cfg(test)]
+fn parse(path: &str, text: &str) -> Vec<Dump> {
+    parse_capped(path, text, &mut { MAX_LINES })
 }
 
-fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
+pub(crate) fn parse_capped(path: &str, text: &str, room: &mut usize) -> Vec<Dump> {
     // Set while the lines of a thread over the cap go by.
     let mut skipping = false;
     let mut dumps: Vec<Dump> = Vec::new();
@@ -126,11 +127,11 @@ fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
             _ if tag.contains("XM") || tag.contains("XE") => {
                 let header = tag == "3XMTHREADINFO";
                 if header {
-                    skipping = room == 0;
+                    skipping = *room == 0;
                     if skipping {
                         dump.omitted_threads += 1;
                     } else {
-                        room -= 1;
+                        *room -= 1;
                     }
                 }
                 if skipping {
@@ -139,13 +140,13 @@ fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
                 let before = dump.threads.last().map_or(0, |t| t.stack.len());
                 thread_line(dump, tag, rest, n + 1);
                 if !header && dump.threads.last().is_some_and(|t| t.stack.len() > before) {
-                    if room == 0 {
+                    if *room == 0 {
                         // A cut stack would be false, so the whole thread goes.
                         dump.threads.pop();
                         dump.omitted_threads += 1;
                         skipping = true;
                     } else {
-                        room -= 1;
+                        *room -= 1;
                     }
                 }
             }
@@ -469,7 +470,7 @@ mod tests {
     fn caps_threads_and_stack_lines() {
         let thread = |name: &str, frames: usize| format!("3XMTHREADINFO \"{name}\" J9VMThread:0x{name}, state:R\n{}", "4XESTACKTRACE at a/B.c\n".repeat(frames));
         let text = format!("0SECTION TITLE\n{}{}{}{}", thread("1", 1), thread("2", 3), thread("3", 0), thread("4", 0));
-        let d = parse_capped("x", &text, 4).remove(0);
+        let d = parse_capped("x", &text, &mut 4).remove(0);
         let names: Vec<&str> = d.threads.iter().map(|t| t.name.as_str()).collect();
         assert_eq!((names, d.omitted_threads), (vec!["1"], 3));
     }

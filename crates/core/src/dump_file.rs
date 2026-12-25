@@ -10,11 +10,7 @@ use std::collections::HashSet;
 /// Threads kept per dump; the rest is only counted.
 const MAX_THREADS: usize = 500_000;
 
-pub fn parse(path: &str, text: &str) -> Vec<Dump> {
-    parse_capped(path, text, MAX_LINES)
-}
-
-fn parse_capped(path: &str, text: &str, room: usize) -> Vec<Dump> {
+pub(crate) fn parse_capped(path: &str, text: &str, room: &mut usize) -> Vec<Dump> {
     let start = text.trim_start();
     if start.starts_with('{') && start.contains("\"threadDump\"") {
         json(path, text, room).into_iter().collect()
@@ -173,7 +169,7 @@ fn id(value: Value) -> Option<String> {
 }
 
 // shortcut: a truncated JSON file gives no dump at all; read it by hand if users hit that.
-fn json(path: &str, text: &str, mut room: usize) -> Option<Dump> {
+fn json(path: &str, text: &str, room: &mut usize) -> Option<Dump> {
     let body = serde_json::from_str::<Root>(text).ok()?.dump;
     let mut dump = Dump::new(Format::DumpToFile, path);
     dump.jvm = body.runtime_version.unwrap_or_default();
@@ -192,10 +188,10 @@ fn json(path: &str, text: &str, mut room: usize) -> Option<Dump> {
         let source = value.get();
         // Every element of a list but its first follows a comma, so this bounds what parsing would allocate.
         let cost = 1 + source.bytes().filter(|b| *b == b',').count();
-        let parsed = (cost <= room).then(|| serde_json::from_str::<JsonThread>(source).ok()).flatten();
-        room -= if parsed.is_some() { cost } else { 0 };
+        let parsed = (cost <= *room).then(|| serde_json::from_str::<JsonThread>(source).ok()).flatten();
+        *room -= if parsed.is_some() { cost } else { 0 };
         let Some((t, tid)) = parsed.and_then(|mut t| id(std::mem::take(&mut t.tid)).map(|tid| (t, tid))) else {
-            dump.omitted_threads += 1;
+            dump.omitted_threads = dump.omitted_threads.saturating_add(1);
             continue;
         };
         // `source` borrows from `text`, so this is its offset.
@@ -225,7 +221,7 @@ fn json(path: &str, text: &str, mut room: usize) -> Option<Dump> {
 }
 
 /// Reads a text dump. It starts with three lines: pid, instant, JVM version.
-fn plain(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
+fn plain(path: &str, text: &str, room: &mut usize) -> Vec<Dump> {
     let mut dumps: Vec<(Dump, Vec<Raw>)> = Vec::new();
     let mut in_thread = false;
     let mut before = ["", ""];
@@ -248,17 +244,17 @@ fn plain(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
             if !line.strip_prefix('#').and_then(|l| l.split_once(" \"")).is_some_and(|(tid, _)| !tid.is_empty() && tid.bytes().all(|b| b.is_ascii_digit())) {
                 continue;
             }
-            match header(line, n + 1).filter(|_| threads.len() < MAX_THREADS && room > 0) {
+            match header(line, n + 1).filter(|_| threads.len() < MAX_THREADS && *room > 0) {
                 Some(thread) => {
                     threads.push(thread);
                     in_thread = true;
-                    room -= 1;
+                    *room -= 1;
                 }
                 None => dump.omitted_threads += 1,
             }
         } else if let Some(thread) = threads.last_mut().filter(|_| in_thread) {
-            if room > 0 {
-                room -= 1;
+            if *room > 0 {
+                *room -= 1;
                 thread_line(thread, line.trim_start());
                 thread.lines.1 = n + 1;
             } else {
@@ -500,7 +496,7 @@ mod tests {
     use super::*;
 
     fn kept(text: &str, room: usize) -> (Vec<String>, usize) {
-        let d = parse_capped("x", text, room).remove(0);
+        let d = parse_capped("x", text, &mut { room }).remove(0);
         (d.threads.into_iter().map(|t| t.name).collect(), d.omitted_threads)
     }
 

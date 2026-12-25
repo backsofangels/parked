@@ -518,6 +518,10 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
                 "The dump shows this lock without an owner.".into(),
                 "The lock may have been released just before the dump. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
             ),
+            Owner::Unknown if dump.format == Format::DumpToFile && m.blocked.iter().any(|i| needs_held_lock(&dump.threads[*i])) => (
+                "Threads waiting for this lock name different owners, because they were not read at one instant.".into(),
+                "Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
             Owner::Unknown => (
                 "The dump does not say who holds this lock.".into(),
                 "The lock may have just been released, or its owner may be missing from the dump, such as a virtual thread. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",

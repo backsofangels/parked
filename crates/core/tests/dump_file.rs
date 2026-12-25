@@ -109,7 +109,9 @@ fn doubtful_owners_hold_nothing() {
     assert_eq!(named(&d, "blocked").waiting.as_ref().unwrap().owner, Owner::Unknown);
     assert_eq!(named(&d, "w5").waiting.as_ref().unwrap().owner, Owner::Thread(4));
     assert_eq!(named(&d, "w6").waiting.as_ref().unwrap().owner, Owner::Thread(5));
-    let monitors = analyze(&d).monitors;
+    let analysis = analyze(&d);
+    assert!(analysis.findings.iter().any(|f| f.detail.contains("name different owners")));
+    let monitors = analysis.monitors;
     let disputed = monitors.iter().find(|m| m.lock.id == "S@2").unwrap();
     assert_eq!((&disputed.owner, disputed.blocked.len()), (&Owner::Unknown, 2));
 }
@@ -124,6 +126,9 @@ fn damaged_and_hostile_input_never_panics() {
     let d = one(&format!("{HEAD}#1 \"two\nlines\"\n      a.B.c(B.java:1)\n\n#2 \"\n\n#3 \"ok\"\n      - locked <\n      - parking to wait for >\n"));
     assert_eq!((d.threads.len(), d.omitted_threads), (1, 2));
     assert!(d.threads[0].frames().next().is_none(), "frames of a bad thread belong to no other");
+
+    let overflow = r#"{"threadDump":{"threadContainers":[{"threads":[5,{"tid":1}],"threadCount":"18446744073709551615"},{"threads":[5],"threadCount":"18446744073709551615"}]}}"#;
+    assert_eq!(one(overflow).omitted_threads, usize::MAX);
 
     let json = r#"{"threadDump":{"time":"é","threadContainers":[{"threads":[5,{},{"tid":[]},{"tid":7,"stack":[],"monitorsOwned":[{"depth":99999999999999999999,"locks":[null,"A@1"]}]}]}]}}"#;
     let d = one(json);

@@ -383,10 +383,16 @@ const MAX_LINES: usize = 5_000_000;
 
 /// Parses every dump in a file. An empty result means the file holds none.
 pub fn parse(path: &str, text: &str) -> Vec<Dump> {
-    let mut dumps = javacore::parse(path, text);
-    dumps.extend(hotspot::parse(path, text));
-    dumps.extend(dump_file::parse(path, text));
-    dumps.retain(|d| !d.threads.is_empty());
+    parse_capped(path, text, &mut { MAX_LINES })
+}
+
+/// `room` is what is left of `MAX_LINES`, shared by all entries of an archive.
+fn parse_capped(path: &str, text: &str, room: &mut usize) -> Vec<Dump> {
+    let mut dumps = javacore::parse_capped(path, text, room);
+    dumps.extend(hotspot::parse_capped(path, text, room));
+    dumps.extend(dump_file::parse_capped(path, text, room));
+    // A dump whose threads are all over the limit still says how many there were.
+    dumps.retain(|d| !d.threads.is_empty() || d.omitted_threads > 0);
     let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let many = dumps.len() > 1;
     for (i, dump) in dumps.iter_mut().enumerate() {
@@ -406,8 +412,9 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Dump>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("Cannot read the file: {e}"))?;
     let file = path.to_string_lossy();
     let (mut dumps, mut failure) = (Vec::new(), None);
+    let mut room = MAX_LINES;
     archive::unpack(bytes, &mut |name, data| match data {
-        Ok(bytes) => dumps.extend(parse(&entry_path(&file, name), &decode(&bytes))),
+        Ok(bytes) => dumps.extend(parse_capped(&entry_path(&file, name), &decode(&bytes), &mut room)),
         Err(e) => {
             failure.get_or_insert(format!("{}: {e}", entry_path(&file, name)));
         }
@@ -445,4 +452,20 @@ fn parse_time(text: &str) -> Option<(String, i64)> {
 fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
     let rest = &text[text.find(start)? + start.len()..];
     Some(rest[..rest.find(end).unwrap_or(rest.len())].trim())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entries_share_the_line_budget_and_omitted_dumps_stay() {
+        let text = "Full thread dump X:\n\n\"a\" tid=0x1 nid=0x1 runnable\n\tat a.B.c\n";
+        let mut room = 2;
+        assert_eq!(parse_capped("1", text, &mut room)[0].threads.len(), 1);
+        let second = parse_capped("2", text, &mut room).remove(0);
+        assert_eq!((second.threads.len(), second.omitted_threads), (0, 1));
+        let analysis = analysis::analyze(&second);
+        assert!(report::report(&[(&second, &analysis)]).contains("1 thread not shown"));
+    }
 }

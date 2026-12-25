@@ -10,11 +10,12 @@ enum At {
     Heap,
 }
 
-pub fn parse(path: &str, text: &str) -> Vec<Dump> {
-    parse_capped(path, text, MAX_LINES)
+#[cfg(test)]
+fn parse(path: &str, text: &str) -> Vec<Dump> {
+    parse_capped(path, text, &mut { MAX_LINES })
 }
 
-fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
+pub(crate) fn parse_capped(path: &str, text: &str, room: &mut usize) -> Vec<Dump> {
     let mut dumps: Vec<Dump> = Vec::new();
     let mut at = At::Outside;
     // Frames after a blank line belong to something else, such as a logged exception.
@@ -45,11 +46,11 @@ fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
             }
             (at, in_stack) = (At::Threads, true);
             let dump = dumps.last_mut().unwrap();
-            if room == 0 {
+            if *room == 0 {
                 dump.omitted_threads += 1;
                 at = At::Outside; // its lines belong to no thread
             } else {
-                room -= 1;
+                *room -= 1;
                 dump.threads.push(thread);
             }
             continue;
@@ -89,13 +90,13 @@ fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
                     thread_line(thread, trimmed);
                     thread.lines.1 = n + 1;
                     if thread.stack.len() > before {
-                        if room == 0 {
+                        if *room == 0 {
                             // A cut stack would be false, so the whole thread goes.
                             dump.threads.pop();
                             dump.omitted_threads += 1;
                             at = At::Outside;
                         } else {
-                            room -= 1;
+                            *room -= 1;
                         }
                     }
                 }
@@ -234,7 +235,7 @@ mod tests {
     #[test]
     fn caps_threads_and_stack_lines() {
         let text = "Full thread dump X:\n\n\"a\" tid=0x1 nid=0x1 runnable\n\tat a.B.c\n\n\"b\" tid=0x2 nid=0x2 runnable\n\tat a.B.c\n\tat a.B.d\n\tat a.B.e\n\n\"c\" tid=0x3 nid=0x3 runnable\n\n\"d\" tid=0x4 nid=0x4 runnable\n";
-        let d = parse_capped("x", text, 4).remove(0);
+        let d = parse_capped("x", text, &mut 4).remove(0);
         let names: Vec<&str> = d.threads.iter().map(|t| t.name.as_str()).collect();
         assert_eq!((names, d.omitted_threads), (vec!["a"], 3));
     }
