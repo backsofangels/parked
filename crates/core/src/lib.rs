@@ -377,6 +377,10 @@ pub fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// Stack lines and threads each parser keeps per file, as each costs heap memory. The rest is
+/// counted in `omitted_threads`: a few hundred KB of gzip can otherwise expand to many GB.
+const MAX_LINES: usize = 5_000_000;
+
 /// Parses every dump in a file. An empty result means the file holds none.
 pub fn parse(path: &str, text: &str) -> Vec<Dump> {
     let mut dumps = javacore::parse(path, text);

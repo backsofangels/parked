@@ -582,9 +582,9 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         add(Level::Note, None, "Threads are not captured at one instant".into(), detail.into(), advice, vec![]);
     }
     if dump.omitted_threads > 0 {
-        let title = format!("{} of the file not shown", count(dump.omitted_threads, "thread"));
+        let title = format!("{} not shown", count(dump.omitted_threads, "thread"));
         let detail = "Every number and finding here leaves them out.";
-        let advice = "Check the dump file for threads that are cut off or damaged, and whether it holds more than 500,000 threads.";
+        let advice = "Check the dump file for threads that are cut off or damaged. A very large file is only read in part, and virtual threads that the JVM does not list are only counted.";
         add(Level::Note, None, title, detail.into(), advice, vec![]);
     }
     found

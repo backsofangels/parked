@@ -3,6 +3,7 @@
 use crate::hotspot::frame_text;
 use crate::*;
 use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, SeqAccess, Visitor};
 use serde_json::{value::RawValue, Value};
 use std::collections::HashSet;
 
@@ -10,11 +11,15 @@ use std::collections::HashSet;
 const MAX_THREADS: usize = 500_000;
 
 pub fn parse(path: &str, text: &str) -> Vec<Dump> {
+    parse_capped(path, text, MAX_LINES)
+}
+
+fn parse_capped(path: &str, text: &str, room: usize) -> Vec<Dump> {
     let start = text.trim_start();
     if start.starts_with('{') && start.contains("\"threadDump\"") {
-        json(path, text).into_iter().collect()
+        json(path, text, room).into_iter().collect()
     } else {
-        plain(path, text)
+        plain(path, text, room)
     }
 }
 
@@ -48,13 +53,85 @@ struct Body<'a> {
     time: Option<String>,
     runtime_version: Option<String>,
     #[serde(borrow)]
-    thread_containers: Vec<Container<'a>>,
+    thread_containers: Containers<'a>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Container<'a> {
     #[serde(borrow, default)]
-    threads: Vec<&'a RawValue>,
+    threads: Listed<'a>,
+    /// Includes the virtual threads that are not listed.
+    #[serde(borrow)]
+    thread_count: Option<&'a RawValue>,
+}
+
+/// The first `MAX_THREADS` of a list, and how many follow: nothing else is collected.
+#[derive(Default)]
+struct Listed<'a> {
+    kept: Vec<&'a RawValue>,
+    more: usize,
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Listed<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Threads;
+        impl<'de> Visitor<'de> for Threads {
+            type Value = Listed<'de>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list of threads")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut list = Listed::default();
+                while list.kept.len() < MAX_THREADS {
+                    let Some(thread) = seq.next_element()? else { return Ok(list) };
+                    list.kept.push(thread);
+                }
+                while seq.next_element::<IgnoredAny>()?.is_some() {
+                    list.more += 1;
+                }
+                Ok(list)
+            }
+        }
+        deserializer.deserialize_seq(Threads)
+    }
+}
+
+/// All containers folded into one list, as there can be any number of them.
+#[derive(Default)]
+struct Containers<'a> {
+    threads: Listed<'a>,
+    unlisted: usize,
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for Containers<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct All;
+        impl<'de> Visitor<'de> for All {
+            type Value = Containers<'de>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list of thread containers")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut all = Containers::default();
+                while let Some(c) = seq.next_element::<Container<'de>>()? {
+                    // A string up to JDK 26, a number from 27.
+                    let count: usize = c.thread_count.and_then(|n| n.get().trim_matches('"').parse().ok()).unwrap_or(0);
+                    let listed = c.threads.kept.len() + c.threads.more;
+                    all.unlisted = all.unlisted.saturating_add(count.saturating_sub(listed));
+                    let fits = c.threads.kept.len().min(MAX_THREADS - all.threads.kept.len());
+                    all.threads.more += listed - fits;
+                    all.threads.kept.extend(&c.threads.kept[..fits]);
+                }
+                Ok(all)
+            }
+        }
+        deserializer.deserialize_seq(All)
+    }
 }
 
 #[derive(Deserialize)]
@@ -96,7 +173,7 @@ fn id(value: Value) -> Option<String> {
 }
 
 // shortcut: a truncated JSON file gives no dump at all; read it by hand if users hit that.
-fn json(path: &str, text: &str) -> Option<Dump> {
+fn json(path: &str, text: &str, mut room: usize) -> Option<Dump> {
     let body = serde_json::from_str::<Root>(text).ok()?.dump;
     let mut dump = Dump::new(Format::DumpToFile, path);
     dump.jvm = body.runtime_version.unwrap_or_default();
@@ -110,9 +187,13 @@ fn json(path: &str, text: &str) -> Option<Dump> {
         seen = to;
         line
     };
-    for value in body.thread_containers.iter().flat_map(|c| &c.threads) {
+    dump.omitted_threads = body.thread_containers.threads.more.saturating_add(body.thread_containers.unlisted);
+    for value in &body.thread_containers.threads.kept {
         let source = value.get();
-        let parsed = (threads.len() < MAX_THREADS).then(|| serde_json::from_str::<JsonThread>(source).ok()).flatten();
+        // Every element of a list but its first follows a comma, so this bounds what parsing would allocate.
+        let cost = 1 + source.bytes().filter(|b| *b == b',').count();
+        let parsed = (cost <= room).then(|| serde_json::from_str::<JsonThread>(source).ok()).flatten();
+        room -= if parsed.is_some() { cost } else { 0 };
         let Some((t, tid)) = parsed.and_then(|mut t| id(std::mem::take(&mut t.tid)).map(|tid| (t, tid))) else {
             dump.omitted_threads += 1;
             continue;
@@ -144,7 +225,7 @@ fn json(path: &str, text: &str) -> Option<Dump> {
 }
 
 /// Reads a text dump. It starts with three lines: pid, instant, JVM version.
-fn plain(path: &str, text: &str) -> Vec<Dump> {
+fn plain(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
     let mut dumps: Vec<(Dump, Vec<Raw>)> = Vec::new();
     let mut in_thread = false;
     let mut before = ["", ""];
@@ -167,16 +248,25 @@ fn plain(path: &str, text: &str) -> Vec<Dump> {
             if !line.strip_prefix('#').and_then(|l| l.split_once(" \"")).is_some_and(|(tid, _)| !tid.is_empty() && tid.bytes().all(|b| b.is_ascii_digit())) {
                 continue;
             }
-            match header(line, n + 1).filter(|_| threads.len() < MAX_THREADS) {
+            match header(line, n + 1).filter(|_| threads.len() < MAX_THREADS && room > 0) {
                 Some(thread) => {
                     threads.push(thread);
                     in_thread = true;
+                    room -= 1;
                 }
                 None => dump.omitted_threads += 1,
             }
         } else if let Some(thread) = threads.last_mut().filter(|_| in_thread) {
-            thread_line(thread, line.trim_start());
-            thread.lines.1 = n + 1;
+            if room > 0 {
+                room -= 1;
+                thread_line(thread, line.trim_start());
+                thread.lines.1 = n + 1;
+            } else {
+                // A cut stack would be false, so the whole thread goes.
+                threads.pop();
+                dump.omitted_threads += 1;
+                in_thread = false;
+            }
         }
     }
     dumps
@@ -402,5 +492,31 @@ fn finish(dump: &mut Dump, threads: Vec<Raw>) {
         if held.insert((owner, lock.id.clone())) {
             dump.threads[owner].holds.push(lock);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept(text: &str, room: usize) -> (Vec<String>, usize) {
+        let d = parse_capped("x", text, room).remove(0);
+        (d.threads.into_iter().map(|t| t.name).collect(), d.omitted_threads)
+    }
+
+    #[test]
+    fn caps_threads_and_stack_lines() {
+        let text = "1\n2026-01-01T00:00:00Z\n21\n\n#1 \"a\"\n      a.B.c\n\n#2 \"b\"\n      a.B.c\n      a.B.d\n      a.B.e\n\n#3 \"c\"\n\n#4 \"d\"\n";
+        assert_eq!(kept(text, 4), (vec!["a".into()], 3));
+        let json = r#"{"threadDump":{"threadContainers":[{"threads":[{"tid":1,"name":"a"},{"tid":2,"name":"b","stack":["x","x","x","x","x","x"]},{"tid":3,"name":"c"}]}]}}"#;
+        assert_eq!(kept(json, 5), (vec!["a".into(), "c".into()], 1));
+    }
+
+    #[test]
+    fn counts_threads_over_the_cap_and_unlisted_ones() {
+        let many = vec!["5"; MAX_THREADS].join(",");
+        let json = format!(r#"{{"threadDump":{{"threadContainers":[{{"threads":[{{"tid":1}}],"threadCount":"4"}},{{"threads":[{many},5],"threadCount":2}},{{"threads":[],"threadCount":7}}]}}}}"#);
+        // 3 unlisted in the first and 7 in the last; 2 over the cap, and the rest malformed.
+        assert_eq!(kept(&json, MAX_LINES), (vec!["#1".into()], 3 + 7 + MAX_THREADS + 1));
     }
 }

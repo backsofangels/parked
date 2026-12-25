@@ -503,7 +503,7 @@ fn a_dump_without_states_or_locks_claims_no_health() {
     assert!(a.severity.iter().all(|s| *s == Severity::Unknown));
     assert_eq!((a.pools[0].other, a.pools[0].busy), (4, 0));
     let titles: Vec<_> = a.findings.iter().map(|f| f.title.as_str()).collect();
-    assert_eq!(titles, ["This dump gives no thread states or locks", "Threads are not captured at one instant", "2 threads of the file not shown"]);
+    assert_eq!(titles, ["This dump gives no thread states or locks", "Threads are not captured at one instant", "2 threads not shown"]);
     let c = compare(&[(&dump, &a), (&dump, &a)]);
     assert!(c.threads.iter().all(|r| r.suspect == Some("Same stack in every dump")));
 }

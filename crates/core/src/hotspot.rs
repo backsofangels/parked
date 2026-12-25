@@ -11,6 +11,10 @@ enum At {
 }
 
 pub fn parse(path: &str, text: &str) -> Vec<Dump> {
+    parse_capped(path, text, MAX_LINES)
+}
+
+fn parse_capped(path: &str, text: &str, mut room: usize) -> Vec<Dump> {
     let mut dumps: Vec<Dump> = Vec::new();
     let mut at = At::Outside;
     // Frames after a blank line belong to something else, such as a logged exception.
@@ -39,9 +43,15 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
             if dumps.is_empty() {
                 dumps.push(Dump::new(Format::HotSpot, path)); // pasted without its first lines
             }
-            at = At::Threads;
-            in_stack = true;
-            dumps.last_mut().unwrap().threads.push(thread);
+            (at, in_stack) = (At::Threads, true);
+            let dump = dumps.last_mut().unwrap();
+            if room == 0 {
+                dump.omitted_threads += 1;
+                at = At::Outside; // its lines belong to no thread
+            } else {
+                room -= 1;
+                dump.threads.push(thread);
+            }
             continue;
         }
         let Some(dump) = dumps.last_mut() else { continue };
@@ -75,8 +85,19 @@ pub fn parse(path: &str, text: &str) -> Vec<Dump> {
                     }
                     thread.lines.1 = n + 1;
                 } else if in_stack {
+                    let before = thread.stack.len();
                     thread_line(thread, trimmed);
                     thread.lines.1 = n + 1;
+                    if thread.stack.len() > before {
+                        if room == 0 {
+                            // A cut stack would be false, so the whole thread goes.
+                            dump.threads.pop();
+                            dump.omitted_threads += 1;
+                            at = At::Outside;
+                        } else {
+                            room -= 1;
+                        }
+                    }
                 }
             }
             At::Deadlock => {
@@ -209,6 +230,14 @@ fn resolve(dump: &mut Dump) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caps_threads_and_stack_lines() {
+        let text = "Full thread dump X:\n\n\"a\" tid=0x1 nid=0x1 runnable\n\tat a.B.c\n\n\"b\" tid=0x2 nid=0x2 runnable\n\tat a.B.c\n\tat a.B.d\n\tat a.B.e\n\n\"c\" tid=0x3 nid=0x3 runnable\n\n\"d\" tid=0x4 nid=0x4 runnable\n";
+        let d = parse_capped("x", text, 4).remove(0);
+        let names: Vec<&str> = d.threads.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!((names, d.omitted_threads), (vec!["a"], 3));
+    }
 
     #[test]
     fn reads_dumps_mixed_with_log_lines() {
