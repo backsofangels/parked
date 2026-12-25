@@ -162,6 +162,14 @@ const waitText = (d, t) => {
   return owner.kind === "thread" && t.severity !== "waiting" ? d.threads[owner.value].name : shortClass(lock.class);
 };
 
+// A new graph loses the zoom, so one is built only when the dump or its threads change.
+let graph = {};
+function flameOf(d, threads) {
+  const key = threads.join();
+  if (graph.d !== d || graph.key !== key) graph = { d, key, el: flame(d, threads, showFrame) };
+  return graph.el;
+}
+
 function threads(d) {
   const holder = h("div.fill");
   VIEWS.threads.refresh = (top) => {
@@ -169,7 +177,7 @@ function threads(d) {
     const rows = visible(now);
     count.textContent = (rows.length < now.threads.length ? `${rows.length.toLocaleString("en")} of ` : "") + plural(now.threads.length, "thread");
     // An empty list stays empty: without a list the graph would draw every thread.
-    if (state.flame) return fill(holder, flame(now, rows.map((t) => t.index), showFrame));
+    if (state.flame) return fill(holder, flameOf(now, rows.map((t) => t.index)));
     const scroll = top ? 0 : (holder.querySelector(".table")?.scrollTop ?? 0);
     const scrollSide = holder.querySelector(".table")?.scrollLeft ?? 0;
     const matched = [...now.patterns].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
