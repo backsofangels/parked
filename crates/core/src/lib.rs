@@ -107,7 +107,8 @@ pub struct Thread {
     pub state: State,
     /// The state exactly as the dump words it.
     pub raw_state: String,
-    pub daemon: bool,
+    /// None when the dump does not say.
+    pub daemon: Option<bool>,
     pub priority: Option<i32>,
     pub cpu_ms: Option<f64>,
     pub allocated: Option<u64>,
@@ -132,7 +133,7 @@ impl Thread {
             native_id: String::new(),
             state: State::Unknown,
             raw_state: String::new(),
-            daemon: false,
+            daemon: None,
             priority: None,
             cpu_ms: None,
             allocated: None,

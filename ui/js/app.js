@@ -264,8 +264,9 @@ function renderStrip() {
     // Built once per dump, so that tearing a band can be animated.
     const n = counts(d);
     stripFor = d;
-    // Unknown has a band only when the dump has such a thread; torn without one, it would empty the list.
-    if (!n.unknown) state.torn.delete("unknown");
+    // A band without threads cannot be clicked, so leaving it torn would empty the list for good.
+    for (const [s] of SEVERITIES) if (!n[s]) state.torn.delete(s);
+    // Unknown has a band only when the dump has such a thread.
     fill(
       strip,
       SEVERITIES.filter(([s]) => s !== "unknown" || n[s]).map(([s, label]) =>

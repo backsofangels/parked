@@ -280,7 +280,7 @@ fn thread_line(dump: &mut Dump, tag: &str, rest: &str, n: usize) {
     let Some(t) = dump.threads.last_mut() else { return };
     let field = |key| between(rest, key, ",").map(|v| v.trim_end_matches(')').to_string());
     match tag {
-        "3XMJAVALTHREAD" => t.daemon = rest.contains("isDaemon:true"),
+        "3XMJAVALTHREAD" => t.daemon = Some(rest.contains("isDaemon:true")),
         "3XMTHREADINFO1" => t.native_id = field("native thread ID:").unwrap_or_default(),
         "3XMCPUTIME" => {
             t.cpu_ms = between(rest, "CPU usage total: ", " ").and_then(|v| v.parse::<f64>().ok()).map(|s| s * 1000.0);

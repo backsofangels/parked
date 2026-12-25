@@ -113,7 +113,7 @@ fn header(line: &str, n: usize) -> Option<Thread> {
     let mut t = Thread::new(body[..end].to_string(), n);
     t.id = value(" tid=").unwrap_or_default();
     t.native_id = value(" nid=").unwrap_or_default();
-    t.daemon = rest.contains(" daemon ");
+    t.daemon = Some(rest.contains(" daemon "));
     t.priority = value(" prio=").and_then(|v| v.parse().ok());
     t.cpu_ms = value(" cpu=").and_then(|v| v.trim_end_matches("ms").parse().ok());
     let after = rest.split(" nid=").nth(1).unwrap_or("");

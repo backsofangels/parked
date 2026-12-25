@@ -32,7 +32,7 @@ pub struct ThreadRow<'a> {
     state: State,
     raw_state: &'a str,
     native_id: &'a str,
-    daemon: bool,
+    daemon: Option<bool>,
     cpu_ms: Option<f64>,
     allocated: Option<u64>,
     top: Option<&'a str>,
