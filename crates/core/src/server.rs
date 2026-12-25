@@ -11,7 +11,7 @@ pub struct Pool {
     pub total: usize,
     pub idle: usize,
     pub blocked: usize,
-    /// No Java stack, or labelled LISTEN or KEEP-ALIVE: neither idle nor working.
+    /// No Java stack, labelled LISTEN or KEEP-ALIVE, or an unknown state: not known to be idle or working.
     pub other: usize,
     /// The rest.
     pub busy: usize,
@@ -57,7 +57,10 @@ pub(crate) fn pools(dump: &Dump, severity: &[Severity]) -> Vec<Pool> {
         .map(|(name, threads)| {
             let labels: Vec<_> = threads.iter().map(|i| label(&dump.threads[*i], severity[*i])).collect();
             let idle = labels.iter().filter(|l| **l == Some("IDLE")).count();
-            let other = threads.iter().zip(&labels).filter(|(i, l)| severity[**i] == Severity::Internal || matches!(l, Some("LISTEN" | "KEEP-ALIVE"))).count();
+            let other = threads.iter().zip(&labels).filter(|(i, l)| match l {
+                Some(l) => *l != "IDLE",
+                None => matches!(severity[**i], Severity::Internal | Severity::Unknown),
+            }).count();
             let blocked = threads.iter().filter(|i| matches!(severity[**i], Severity::Blocked | Severity::Deadlocked)).count();
             let total = threads.len();
             Pool { name: name.into(), total, idle, blocked, other, busy: total - idle - blocked - other, threads }

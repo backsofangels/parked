@@ -1,6 +1,7 @@
-import { clock, compared, counts, dump, pick, search, show, state, tag, threadButton, update, visible } from "./app.js";
+import { clock, compared, counts, dump, pick, renderInspector, search, show, state, tag, threadButton, update, visible } from "./app.js";
 import { SEVERITIES, bytes, cut, duration, fill, frame, h, icon, plural, shortClass, shortMethod } from "./dom.js";
 import { table } from "./table.js";
+import { flame } from "./flame.js";
 import { cpu, dumpList, states } from "./figures.js";
 
 export const heading = (text, ...rest) => h("div.heading", null, h("h2", null, text), rest);
@@ -80,7 +81,7 @@ function finding(d, f) {
 let expanded = null;
 function diagnosis(d) {
   const { findings, methods, stacks } = d.analysis;
-  const limit = expanded === d ? Infinity : 6;
+  const limit = expanded === d ? MAX_GROUPS : 6;
   const stuck = d.threads.map((t, index) => ({ ...t, index })).filter((t) => rank[t.severity] < 2).sort((a, b) => rank[a.severity] - rank[b.severity]);
   return h(
     "div.page",
@@ -88,7 +89,9 @@ function diagnosis(d) {
     findings.length
       ? findings.slice(0, limit).map((f) => finding(d, f))
       : h("section.finding", null, h("h2", null, "No deadlock and no lock contention"), h("p", null, "No thread waits for a lock that another thread holds. If the application is still slow, look for many threads in the same method, or compare several dumps.")),
-    findings.length > limit && h("button", { "data-key": "more", onclick: () => ((expanded = d), update({})) }, `Show ${findings.length - limit} more findings`),
+    expanded === d
+      ? unlisted(findings, "finding")
+      : findings.length > limit && h("button", { "data-key": "more", onclick: () => ((expanded = d), update({})) }, `Show ${Math.min(findings.length, MAX_GROUPS) - limit} more findings`),
     (d.cause || d.current_thread !== null) &&
       h(
         "div.cause",
@@ -159,11 +162,22 @@ const waitText = (d, t) => {
   return owner.kind === "thread" && t.severity !== "waiting" ? d.threads[owner.value].name : shortClass(lock.class);
 };
 
+// A new graph loses the zoom, so one is built only when the dump or its threads change.
+let graph = {};
+function flameOf(d, threads) {
+  const key = threads.join();
+  if (graph.d !== d || graph.key !== key) graph = { d, key, el: flame(d, threads, showFrame) };
+  return graph.el;
+}
+
 function threads(d) {
   const holder = h("div.fill");
   VIEWS.threads.refresh = (top) => {
     const now = dump();
     const rows = visible(now);
+    count.textContent = (rows.length < now.threads.length ? `${rows.length.toLocaleString("en")} of ` : "") + plural(now.threads.length, "thread");
+    // An empty list stays empty: without a list the graph would draw every thread.
+    if (state.flame) return fill(holder, flameOf(now, rows.map((t) => t.index)));
     const scroll = top ? 0 : (holder.querySelector(".table")?.scrollTop ?? 0);
     const scrollSide = holder.querySelector(".table")?.scrollLeft ?? 0;
     const matched = [...now.patterns].sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
@@ -182,7 +196,7 @@ function threads(d) {
       empty: "No thread matches. Clear the search or put the torn bands back.",
       columns: [
         { key: "severity", label: "Severity", width: "116px", cell: (t) => tag(t.severity), value: (t) => rank[t.severity] },
-        { key: "name", label: "Thread", width: matched.length ? "24%" : "29%", cell: (t) => (t.label ? h("span.named", null, h("span", null, cut(t.name)), h("span.state-label", null, t.label)) : cut(t.name)), value: (t) => t.name },
+        { key: "name", label: "Thread", width: matched.length ? "24%" : "29%", cell: named, value: (t) => t.name },
         { key: "top", label: "Top frame", cell: (t) => frame(t.top), value: (t) => shortMethod(t.top) },
         matched.length > 0 && { key: "pattern", label: "Pattern", width: "16%", cell: (t) => h("span", { title: patternText(t) }, patternText(t)), value: (t) => found.get(t.index)?.[0] ?? matched.length },
         { key: "wait", label: "Waits for", width: matched.length ? "14%" : "16%", cell: (t) => (t.severity === "waiting" ? waitText(now, t) : cut(waitText(now, t))), value: (t) => waitText(now, t) },
@@ -193,15 +207,16 @@ function threads(d) {
     fill(holder, el);
     el.scrollTop = scroll;
     el.scrollLeft = scrollSide;
-    count.textContent = (rows.length < now.threads.length ? `${rows.length.toLocaleString("en")} of ` : "") + plural(now.threads.length, "thread");
   };
   const count = h("span.count", { role: "status" });
   const field = h("input", { type: "search", "data-key": "search", placeholder: "Name, class, method, or lock", "aria-label": "Search threads", value: state.query, oninput: (e) => search(e.target.value) });
   VIEWS.threads.refresh();
+  const mode = (label, on) => h("button", { "data-key": `flame-${on}`, "aria-pressed": String(state.flame === on), onclick: () => (update({ flame: on }), renderInspector()) }, label);
   return [
     h(
       "div.toolbar",
       null,
+      h("div.switch", { role: "group", "aria-label": "Threads as" }, mode("List", false), mode("Flame", true)),
       h("label.search", null, icon("search"), field),
       state.only && h("button.chip", { "data-key": "only", title: `Remove this filter: ${state.only.label}`, onclick: () => update({ only: null }) }, h("span", null, state.only.label), icon("close")),
       count,
@@ -210,9 +225,24 @@ function threads(d) {
   ];
 }
 
+function named(t) {
+  const labels = [t.virtual === true && "virtual", t.label].filter(Boolean);
+  return labels.length ? h("span.named", null, h("span", null, cut(t.name)), labels.map((l) => h("span.state-label", null, l))) : cut(t.name);
+}
+
+/** "Show these threads" of the flame graph. */
+function showFrame(threads, method) {
+  state.flame = false;
+  show("threads", { only: { label: method ? shortMethod(method) : "Flame graph frame", threads: new Set(threads) }, torn: [] });
+}
+
 // Monitors
 
+/** A dump_to_file with locks but no park owner (all of JDK 25) shows no j.u.c. contention. */
+export const noParkOwners = (d) => d.format === "dumptofile" && d.shows_locks && !d.shows_synchronizers;
+
 function monitors(d) {
+  if (!d.shows_locks) return h("div.page", null, h("p.empty", null, "This dump does not record locks."));
   const all = d.analysis.monitors;
   const contended = all.filter((m) => m.blocked.length);
   const list = state.allMonitors ? all : contended;
@@ -275,7 +305,8 @@ function monitors(d) {
       h("label.check", null, h("input", { type: "checkbox", "data-key": "all-monitors", checked: state.allMonitors, onchange: (e) => update({ allMonitors: e.target.checked }) }), "Include locks that block nobody"),
       h("span.count", null, plural(list.length, "lock")),
     ),
-    list.length === 0 && h("p.empty", null, "No thread is blocked on a lock in this dump."),
+    noParkOwners(d) && h("p", null, "j.u.c. owners not given: threads queued on a java.util.concurrent lock are not counted as blocked here."),
+    list.length === 0 && h("p.empty", null, noParkOwners(d) ? "No thread is blocked on a monitor in this dump." : "No thread is blocked on a lock in this dump."),
     list.slice(0, 300).map((m) =>
       h(
         "section.monitor",
@@ -303,14 +334,16 @@ function pools(d) {
   const filter = (key, label, text, threads) =>
     h("button.thread", { "data-key": key, title: `Show these threads`, onclick: () => show("threads", { only: { label, threads: new Set(threads) }, torn: [] }) }, text);
   const number = (n) => h("td.numeric.value", null, n.toLocaleString("en"));
+  // Without states a thread may be blocked or busy: a 0 would claim it is neither.
+  const stated = (n) => (d.shows_states ? number(n) : h("td.numeric", null, h("span.none", null, "Not given")));
   const head = (names, numbers) => h("thead", null, h("tr", null, names.map((n) => h("th", { scope: "col" }, n)), numbers.map((n) => h("th.numeric", { scope: "col" }, n))));
   return h(
     "div.page.wide",
     null,
     pools.length > 0 && [
       heading("Thread pools"),
-      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, or waiting for connections (LISTEN, KEEP-ALIVE)."),
-      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy), number(p.other))))),
+      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, waiting for connections (LISTEN, KEEP-ALIVE), or a state the dump does not give."),
+      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), stated(p.blocked), stated(p.busy), number(p.other))))),
       unlisted(pools, "pool"),
     ],
     requests.length > 0 && [
@@ -341,7 +374,16 @@ function pools(d) {
 
 // Compare
 
+/** CPU time used between the first and the last dump, and its share of one core. */
+function cpuUsed(ms, seconds) {
+  if (!(seconds > 0)) return duration(ms);
+  const share = ms / (seconds * 10);
+  return `${duration(ms)}, ${share > 0 && Math.round(share) === 0 ? "<1" : Math.round(share)}% of a core`;
+}
+
 export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
+
+const UNMATCHED = "Threads cannot be matched between these formats. Compare dumps of one format: untick the dumps of the other format in the list on the left.";
 
 function compareView() {
   const dumps = compared();
@@ -353,22 +395,28 @@ function compareView() {
   const suspects = c.threads.filter((r) => r.suspect).length;
   const gcs = perMinute(c.gc, c.gc?.collections);
   const failures = perMinute(c.gc, c.gc?.allocation_failures);
+  // Over all rows: "Hang suspects only" hides busy threads whose stack changes.
+  const top = single ? null : c.threads.reduce((best, r) => (r.cpu_delta_ms !== null && (!best || r.cpu_delta_ms > best.cpu_delta_ms) ? r : best), null);
+  const last = top?.cells.findLastIndex(Boolean);
   const facts = [
     !single && c.seconds !== null && ["Time covered", duration(c.seconds * 1000)],
-    !single && ["Hang suspects", suspects],
+    !single && !c.mixed_formats && ["Hang suspects", suspects],
     gcs !== null && ["Collections per minute", gcs],
     failures !== null && ["Allocation failures per minute", failures],
   ];
+  const busiest = top && h("div", null, h("dt", null, "Most CPU between dumps"), h("dd", null, threadButton(top.cells[last].thread, dumps[last].id), " ", h("span.value", null, duration(top.cpu_delta_ms))));
   const mode = (label, on) => h("button", { "data-key": `mode-${on}`, "aria-pressed": String(state.compareMonitors === on), onclick: () => update({ compareMonitors: on }) }, label);
   const shown = facts.filter(Boolean);
   return [
-    shown.length > 0 && h("dl.numbers", null, shown.map(([k, v]) => h("div", null, h("dt", null, k), h("dd.value", null, v)))),
+    (shown.length > 0 || busiest) && h("dl.numbers", null, shown.map(([k, v]) => h("div", null, h("dt", null, k), h("dd.value", null, v))), busiest),
     h(
       "div.toolbar",
       null,
       h("div.switch", { role: "group", "aria-label": "Compare" }, mode("Threads", false), mode("Monitors", true)),
       !state.compareMonitors && !single && h("label.check", null, h("input", { type: "checkbox", "data-key": "suspects", checked: state.suspectsOnly, onchange: (e) => update({ suspectsOnly: e.target.checked }) }), "Hang suspects only"),
     ),
+    // With "Hang suspects only", the empty table already says it.
+    c.mixed_formats && (state.compareMonitors || !state.suspectsOnly) && h("p.empty", null, UNMATCHED),
     h("div.fill", null, state.compareMonitors ? compareMonitors(c, dumps) : compareThreads(c, dumps)),
   ];
 }
@@ -379,20 +427,24 @@ function compareThreads(c, dumps) {
   const single = dumps.length === 1;
   const rows = !single && state.suspectsOnly ? c.threads.filter((r) => r.suspect) : c.threads.filter((r) => r.cells.some((x) => x && x.severity !== "internal"));
   const cell = (x, r, i) => {
-    if (!x) return h("span.void", null, r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
+    if (!x) return h("span.void", null, c.mixed_formats ? "" : r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
     return h("span.cell", { class: x.unchanged && "same", "data-pick": String(i) }, tag(x.severity), x.unchanged ? h("span.value", { title: x.top }, "same stack") : frame(x.top));
   };
+  const timed = !single && c.threads.some((r) => r.cpu_delta_ms !== null);
   return table({
     label: "Threads by dump",
     rows,
+    sort: timed ? state.compareSort : null,
+    onsort: (compareSort) => update({ compareSort }),
     onpick: (r, column) => {
       const i = column ? Number(column) : r.cells.findLastIndex(Boolean);
       pick(dumps[i].id, r.cells[i].thread);
     },
     isPicked: (r) => state.picked && r.cells[dumps.findIndex((d) => d.id === state.picked.dump)]?.thread === state.picked.index,
-    empty: single ? "No thread in this dump has a Java stack." : "No thread keeps the same suspicious stack in every dump.",
+    empty: single ? "No thread in this dump has a Java stack." : c.mixed_formats ? UNMATCHED : "No thread keeps the same suspicious stack in every dump.",
     columns: [
       { key: "name", label: "Thread", width: "176px", cell: (r) => cut(r.name) },
+      timed && { key: "cpu", label: "CPU used", width: "232px", numeric: true, cell: (r) => (r.cpu_delta_ms === null ? "" : h("span.value", null, cpuUsed(r.cpu_delta_ms, c.seconds))), value: (r) => r.cpu_delta_ms ?? -1 },
       ...dumps.map(dumpColumn(cell)),
       !single && { key: "suspect", label: "Why suspect", width: "208px", cell: (r) => r.suspect ?? "" },
     ].filter(Boolean),
@@ -400,7 +452,8 @@ function compareThreads(c, dumps) {
 }
 
 function compareMonitors(c, dumps) {
-  const cell = (x) => {
+  const cell = (x, r, i) => {
+    if (!dumps[i].shows_locks) return h("span.behind", null, "Not given");
     if (!x) return h("span.void", null, "not in use");
     return h("span.cell", null, x.blocked ? tag("blocked", `${x.blocked} blocked`) : tag("waiting", `${x.waiting} waiting`), h("span", { title: x.owner }, x.owner ?? "no owner"));
   };
@@ -409,7 +462,11 @@ function compareMonitors(c, dumps) {
     rows: c.monitors,
     onpick: () => {},
     isPicked: () => false,
-    empty: dumps.length === 1 ? "No thread waits on a monitor in this dump." : "No thread waits on a monitor in these dumps.",
+    empty: dumps.every((d) => !d.shows_locks)
+      ? `${dumps.length === 1 ? "This dump does" : "These dumps do"} not record locks.`
+      : dumps.length === 1
+        ? "No thread waits on a monitor in this dump."
+        : `No thread waits on a monitor in these dumps.${dumps.some((d) => !d.shows_locks) ? " Some do not record locks." : ""}`,
     columns: [
       { key: "class", label: "Lock", width: "190px", cell: (r) => h("span", { title: r.lock.class }, shortClass(r.lock.class)) },
       ...dumps.map(dumpColumn(cell)),

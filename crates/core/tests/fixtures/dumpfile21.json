@@ -1,0 +1,335 @@
+{
+  "threadDump": {
+    "processId": "360",
+    "time": "2026-12-25T18:00:40.695735794Z",
+    "runtimeVersion": "21.0.8+9-Ubuntu-0ubuntu124.04.1",
+    "threadContainers": [
+      {
+        "container": "<root>",
+        "parent": null,
+        "owner": null,
+        "threads": [
+         {
+           "tid": "1",
+           "name": "main",
+           "stack": [
+              "java.base\/java.lang.Thread.getStackTrace(Thread.java:2451)",
+              "java.base\/jdk.internal.vm.ThreadDumper.dumpThreadToJson(ThreadDumper.java:270)",
+              "java.base\/jdk.internal.vm.ThreadDumper.dumpThreadsToJson(ThreadDumper.java:242)",
+              "java.base\/jdk.internal.vm.ThreadDumper.dumpThreadsToJson(ThreadDumper.java:206)",
+              "java.base\/jdk.internal.vm.ThreadDumper.dumpThreadsToJson(ThreadDumper.java:181)",
+              "jdk.management\/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:197)",
+              "jdk.management\/com.sun.management.internal.HotSpotDiagnostic.lambda$dumpThreads$1(HotSpotDiagnostic.java:178)",
+              "java.base\/java.security.AccessController.doPrivileged(AccessController.java:571)",
+              "jdk.management\/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:182)",
+              "VirtualDemo.main(VirtualDemo.java:56)",
+              "java.base\/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)",
+              "java.base\/java.lang.reflect.Method.invoke(Method.java:580)",
+              "jdk.compiler\/com.sun.tools.javac.launcher.Main.execute(Main.java:484)",
+              "jdk.compiler\/com.sun.tools.javac.launcher.Main.run(Main.java:208)",
+              "jdk.compiler\/com.sun.tools.javac.launcher.Main.main(Main.java:135)"
+           ]
+         },
+         {
+           "tid": "9",
+           "name": "Reference Handler",
+           "stack": [
+              "java.base\/java.lang.ref.Reference.waitForReferencePendingList(Native Method)",
+              "java.base\/java.lang.ref.Reference.processPendingReferences(Reference.java:246)",
+              "java.base\/java.lang.ref.Reference$ReferenceHandler.run(Reference.java:208)"
+           ]
+         },
+         {
+           "tid": "10",
+           "name": "Finalizer",
+           "stack": [
+              "java.base\/java.lang.Object.wait0(Native Method)",
+              "java.base\/java.lang.Object.wait(Object.java:366)",
+              "java.base\/java.lang.Object.wait(Object.java:339)",
+              "java.base\/java.lang.ref.NativeReferenceQueue.await(NativeReferenceQueue.java:48)",
+              "java.base\/java.lang.ref.ReferenceQueue.remove0(ReferenceQueue.java:158)",
+              "java.base\/java.lang.ref.NativeReferenceQueue.remove(NativeReferenceQueue.java:89)",
+              "java.base\/java.lang.ref.Finalizer$FinalizerThread.run(Finalizer.java:173)"
+           ]
+         },
+         {
+           "tid": "11",
+           "name": "Signal Dispatcher",
+           "stack": [
+           ]
+         },
+         {
+           "tid": "26",
+           "name": "Common-Cleaner",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:269)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.await(AbstractQueuedSynchronizer.java:1852)",
+              "java.base\/java.lang.ref.ReferenceQueue.await(ReferenceQueue.java:71)",
+              "java.base\/java.lang.ref.ReferenceQueue.remove0(ReferenceQueue.java:143)",
+              "java.base\/java.lang.ref.ReferenceQueue.remove(ReferenceQueue.java:218)",
+              "java.base\/jdk.internal.ref.CleanerImpl.run(CleanerImpl.java:140)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)",
+              "java.base\/jdk.internal.misc.InnocuousThread.run(InnocuousThread.java:186)"
+           ]
+         },
+         {
+           "tid": "27",
+           "name": "Notification Thread",
+           "stack": [
+           ]
+         },
+         {
+           "tid": "31",
+           "name": "order-writer",
+           "stack": [
+              "VirtualDemo.nested(VirtualDemo.java:16)",
+              "VirtualDemo.lambda$main$0(VirtualDemo.java:31)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "32",
+           "name": "stock-writer",
+           "stack": [
+              "VirtualDemo.nested(VirtualDemo.java:16)",
+              "VirtualDemo.lambda$main$1(VirtualDemo.java:32)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "33",
+           "name": "order-reader",
+           "stack": [
+              "VirtualDemo.lambda$main$2(VirtualDemo.java:35)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "34",
+           "name": "mailbox-consumer",
+           "stack": [
+              "java.base\/java.lang.Object.wait0(Native Method)",
+              "java.base\/java.lang.Object.wait(Object.java:366)",
+              "java.base\/java.lang.Object.wait(Object.java:339)",
+              "VirtualDemo.lambda$main$3(VirtualDemo.java:36)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "35",
+           "name": "cache-loader",
+           "stack": [
+              "java.base\/java.lang.Thread.sleep0(Native Method)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:509)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "VirtualDemo.lambda$main$4(VirtualDemo.java:37)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "36",
+           "name": "cache-reader",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:221)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:754)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:990)",
+              "java.base\/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:153)",
+              "java.base\/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:322)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "37",
+           "name": "",
+           "stack": [
+              "java.base\/java.lang.Thread.sleep0(Native Method)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:509)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "38",
+           "name": "evil \"<img src=x onerror=alert(1)>\"",
+           "stack": [
+              "java.base\/java.lang.Thread.sleep0(Native Method)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:509)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)"
+           ]
+         },
+         {
+           "tid": "39",
+           "name": "virtual-parked",
+           "stack": [
+              "java.base\/java.lang.VirtualThread.park(VirtualThread.java:596)",
+              "java.base\/java.lang.System$2.parkVirtualThread(System.java:2643)",
+              "java.base\/jdk.internal.misc.VirtualThreads.park(VirtualThreads.java:54)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:219)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:754)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquireSharedInterruptibly(AbstractQueuedSynchronizer.java:1099)",
+              "java.base\/java.util.concurrent.CountDownLatch.await(CountDownLatch.java:230)",
+              "VirtualDemo.lambda$main$5(VirtualDemo.java:42)",
+              "java.base\/java.lang.VirtualThread.run(VirtualThread.java:329)"
+           ]
+         },
+         {
+           "tid": "41",
+           "name": "virtual-sleeper",
+           "stack": [
+              "java.base\/java.lang.VirtualThread.parkNanos(VirtualThread.java:635)",
+              "java.base\/java.lang.VirtualThread.sleepNanos(VirtualThread.java:807)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:507)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "java.base\/java.lang.VirtualThread.run(VirtualThread.java:329)"
+           ]
+         },
+         {
+           "tid": "42",
+           "name": "",
+           "stack": [
+              "java.base\/java.lang.VirtualThread.parkNanos(VirtualThread.java:635)",
+              "java.base\/java.lang.VirtualThread.sleepNanos(VirtualThread.java:807)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:507)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "java.base\/java.lang.VirtualThread.run(VirtualThread.java:329)"
+           ]
+         }
+        ],
+        "threadCount": "17"
+      },
+      {
+        "container": "java.util.concurrent.ThreadPerTaskExecutor@e4487af",
+        "parent": "<root>",
+        "owner": null,
+        "threads": [
+         {
+           "tid": "45",
+           "name": "",
+           "stack": [
+              "java.base\/java.lang.VirtualThread.park(VirtualThread.java:596)",
+              "java.base\/java.lang.System$2.parkVirtualThread(System.java:2643)",
+              "java.base\/jdk.internal.misc.VirtualThreads.park(VirtualThreads.java:54)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:219)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:754)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:990)",
+              "java.base\/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:153)",
+              "java.base\/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:322)",
+              "java.base\/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)",
+              "java.base\/java.util.concurrent.FutureTask.run(FutureTask.java:317)",
+              "java.base\/java.lang.VirtualThread.run(VirtualThread.java:329)"
+           ]
+         },
+         {
+           "tid": "47",
+           "name": "",
+           "stack": [
+              "java.base\/java.lang.VirtualThread.parkNanos(VirtualThread.java:635)",
+              "java.base\/java.lang.VirtualThread.sleepNanos(VirtualThread.java:807)",
+              "java.base\/java.lang.Thread.sleep(Thread.java:507)",
+              "VirtualDemo.sleep(VirtualDemo.java:21)",
+              "java.base\/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)",
+              "java.base\/java.util.concurrent.FutureTask.run(FutureTask.java:317)",
+              "java.base\/java.lang.VirtualThread.run(VirtualThread.java:329)"
+           ]
+         }
+        ],
+        "threadCount": "2"
+      },
+      {
+        "container": "ForkJoinPool.commonPool\/jdk.internal.vm.SharedThreadContainer@6aaceffd",
+        "parent": "<root>",
+        "owner": null,
+        "threads": [
+        ],
+        "threadCount": "0"
+      },
+      {
+        "container": "ForkJoinPool-1\/jdk.internal.vm.SharedThreadContainer@c86b9e3",
+        "parent": "<root>",
+        "owner": null,
+        "threads": [
+         {
+           "tid": "40",
+           "name": "ForkJoinPool-1-worker-1",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:371)",
+              "java.base\/java.util.concurrent.ForkJoinPool.awaitWork(ForkJoinPool.java:1893)",
+              "java.base\/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1809)",
+              "java.base\/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)"
+           ]
+         },
+         {
+           "tid": "43",
+           "name": "ForkJoinPool-1-worker-2",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:371)",
+              "java.base\/java.util.concurrent.ForkJoinPool.awaitWork(ForkJoinPool.java:1893)",
+              "java.base\/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1809)",
+              "java.base\/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)"
+           ]
+         },
+         {
+           "tid": "44",
+           "name": "ForkJoinPool-1-worker-3",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.park(LockSupport.java:371)",
+              "java.base\/java.util.concurrent.ForkJoinPool.awaitWork(ForkJoinPool.java:1893)",
+              "java.base\/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1809)",
+              "java.base\/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)"
+           ]
+         },
+         {
+           "tid": "48",
+           "name": "ForkJoinPool-1-worker-4",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.parkUntil(LockSupport.java:449)",
+              "java.base\/java.util.concurrent.ForkJoinPool.awaitWork(ForkJoinPool.java:1891)",
+              "java.base\/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1809)",
+              "java.base\/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)"
+           ]
+         }
+        ],
+        "threadCount": "4"
+      },
+      {
+        "container": "java.util.concurrent.ScheduledThreadPoolExecutor@6150c3ec",
+        "parent": "<root>",
+        "owner": null,
+        "threads": [
+         {
+           "tid": "46",
+           "name": "VirtualThread-unparker",
+           "stack": [
+              "java.base\/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base\/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:269)",
+              "java.base\/java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.awaitNanos(AbstractQueuedSynchronizer.java:1763)",
+              "java.base\/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:1182)",
+              "java.base\/java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.take(ScheduledThreadPoolExecutor.java:899)",
+              "java.base\/java.util.concurrent.ThreadPoolExecutor.getTask(ThreadPoolExecutor.java:1070)",
+              "java.base\/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1130)",
+              "java.base\/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)",
+              "java.base\/java.lang.Thread.run(Thread.java:1583)",
+              "java.base\/jdk.internal.misc.InnocuousThread.run(InnocuousThread.java:186)"
+           ]
+         }
+        ],
+        "threadCount": "1"
+      },
+      {
+        "container": "java.util.concurrent.ThreadPoolExecutor@24313fcc",
+        "parent": "<root>",
+        "owner": null,
+        "threads": [
+        ],
+        "threadCount": "0"
+      }
+    ]
+  }
+}

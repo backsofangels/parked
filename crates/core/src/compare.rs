@@ -2,6 +2,7 @@
 
 use crate::analysis::{Analysis, GcRate, Severity, gc_rate, is_jdk};
 use crate::*;
+use std::collections::VecDeque;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Cell {
@@ -40,6 +41,8 @@ pub struct MonitorRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Comparison {
+    /// Threads of different formats cannot be matched, so there are no rows to trust.
+    pub mixed_formats: bool,
     /// Hang suspects first.
     pub threads: Vec<ThreadRow>,
     /// Only monitors with waiting threads in at least one dump.
@@ -70,11 +73,18 @@ pub fn compare(dumps: &[(&Dump, &Analysis)]) -> Comparison {
     }
     let time = |d: Option<&(&Dump, &Analysis)>| d.and_then(|d| d.0.at);
     Comparison {
+        mixed_formats: dumps.windows(2).any(|d| d[0].0.format != d[1].0.format),
         threads,
         monitors: monitor_rows(dumps),
-        seconds: time(dumps.first()).zip(time(dumps.last())).map(|(a, b)| (b - a) as f64 / 1000.0),
+        seconds: time(dumps.first()).zip(time(dumps.last())).filter(|_| !mixed_clocks(dumps)).map(|(a, b)| (b - a) as f64 / 1000.0),
         gc: gc_rate(events.into_iter()),
     }
+}
+
+/// dump_to_file gives UTC, the other formats local time.
+fn mixed_clocks(dumps: &[(&Dump, &Analysis)]) -> bool {
+    let utc = |d: &(&Dump, &Analysis)| d.0.format == Format::DumpToFile;
+    dumps.iter().any(utc) && !dumps.iter().all(utc)
 }
 
 fn thread_rows(dumps: &[(&Dump, &Analysis)]) -> Vec<ThreadRow> {
@@ -108,7 +118,8 @@ fn thread_rows(dumps: &[(&Dump, &Analysis)]) -> Vec<ThreadRow> {
 fn cpu_delta(dumps: &[(&Dump, &Analysis)], row: &ThreadRow) -> Option<f64> {
     let cpu = |d: usize| dumps[d].0.threads[row.cells[d].as_ref()?.thread].cpu_ms;
     let last = dumps.len().checked_sub(1).filter(|l| *l > 0)?;
-    Some(cpu(last)? - cpu(0)?)
+    // CPU time only grows, so a negative difference means another thread reuses the name and address.
+    Some(cpu(last)? - cpu(0)?).filter(|delta| delta.is_finite() && *delta >= 0.0)
 }
 
 /// Frames of threads that wait for work, which is normal however long it lasts.
@@ -142,31 +153,47 @@ fn suspect(dumps: &[(&Dump, &Analysis)], row: &ThreadRow) -> Option<&'static str
         (Severity::Runnable, Some(cpu)) if cpu > 0.0 => "Busy in the same code",
         (Severity::Runnable, Some(_)) => "Runnable, but using no CPU",
         (Severity::Runnable, None) => "Runnable at the same frame",
+        (Severity::Unknown, _) => "Same stack in every dump",
         _ => "Waiting at the same frame",
     })
 }
 
 fn monitor_rows(dumps: &[(&Dump, &Analysis)]) -> Vec<MonitorRow> {
     let mut rows: Vec<MonitorRow> = Vec::new();
-    // Owner of the lock when last seen, to follow objects that the GC has moved.
-    let mut owners: Vec<Option<String>> = Vec::new();
+    // Per row, its lock and the owner when last seen, to follow objects that the GC has moved.
+    let mut seen: Vec<(&Lock, Option<&str>)> = Vec::new();
     for (d, (dump, analysis)) in dumps.iter().enumerate() {
+        // Rows of earlier dumps, in row order. Rows added now are already in use.
+        let mut by_id: HashMap<&Lock, VecDeque<usize>> = HashMap::new();
+        let mut by_owner: HashMap<(&str, &str), VecDeque<usize>> = HashMap::new();
+        for (r, (lock, owner)) in seen.iter().enumerate() {
+            by_id.entry(lock).or_default().push_back(r);
+            if let Some(owner) = owner {
+                by_owner.entry((&lock.class, owner)).or_default().push_back(r);
+            }
+        }
         for m in analysis.monitors.iter().filter(|m| !m.blocked.is_empty() || !m.waiting.is_empty()) {
             let owner = match &m.owner {
-                Owner::Thread(i) => Some(dump.threads[*i].name.clone()),
-                Owner::Missing(who) => Some(who.clone()),
+                Owner::Thread(i) => Some(dump.threads[*i].name.as_str()),
+                Owner::Missing(who) => Some(who.as_str()),
                 _ => None,
             };
-            let free = |r: &usize| rows[*r].cells[d].is_none() && rows[*r].lock.class == m.lock.class;
-            let same = (0..rows.len()).find(|r| free(r) && rows[*r].lock.id == m.lock.id);
-            let moved = || (0..rows.len()).find(|r| free(r) && owner.is_some() && owners[*r] == owner);
+            let free = |queue: Option<&mut VecDeque<usize>>| {
+                let queue = queue?;
+                while queue.front().is_some_and(|r| rows[*r].cells[d].is_some()) {
+                    queue.pop_front();
+                }
+                queue.front().copied()
+            };
+            let same = free(by_id.get_mut(&m.lock));
+            let moved = || free(by_owner.get_mut(&(m.lock.class.as_str(), owner?)));
             let r = same.or_else(moved).unwrap_or_else(|| {
                 rows.push(MonitorRow { lock: m.lock.clone(), cells: vec![None; dumps.len()] });
-                owners.push(None);
+                seen.push((&m.lock, None));
                 rows.len() - 1
             });
-            owners[r] = owner.clone();
-            rows[r].cells[d] = Some(MonitorCell { owner, blocked: m.blocked.len(), waiting: m.waiting.len() });
+            seen[r].1 = owner;
+            rows[r].cells[d] = Some(MonitorCell { owner: owner.map(str::to_string), blocked: m.blocked.len(), waiting: m.waiting.len() });
         }
     }
     let most = |r: &MonitorRow| r.cells.iter().flatten().map(|c| (c.blocked, c.waiting)).max();

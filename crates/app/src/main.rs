@@ -1,9 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use dump_core::export;
 use dump_core::report::report;
 use dump_core::session::{Failure, Session};
-use dump_core::settings::Settings;
-use serde::Serialize;
+use dump_core::settings::{Settings, Theme};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -119,6 +120,15 @@ fn write_settings(folder: &Path, settings: &Settings) -> Result<(), String> {
         .map_err(|e| format!("Cannot save the settings: {e}"))
 }
 
+/// `None` follows the operating system.
+fn set_theme(handle: &AppHandle, theme: Theme) {
+    handle.set_theme(match theme {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    });
+}
+
 /// Starts the dialog in the user's directory, if it is still there.
 fn start_in<R: tauri::Runtime>(dialog: FileDialogBuilder<R>, app: &App) -> FileDialogBuilder<R> {
     // The lock is released at the end of this statement, before any dialog blocks.
@@ -139,6 +149,7 @@ fn startup(handle: AppHandle, app: State<App>) -> Result<Response, String> {
     };
     let mut failures = session.open(&std::env::args().skip(1).collect::<Vec<_>>());
     failures.extend(problem);
+    set_theme(&handle, session.settings.theme);
     opened(&session, failures)
 }
 
@@ -146,7 +157,10 @@ fn startup(handle: AppHandle, app: State<App>) -> Result<Response, String> {
 fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<Response, String> {
     let settings = settings.checked()?;
     let folder = handle.path().app_config_dir().map_err(|e| e.to_string())?;
-    store_settings(&app, &folder, settings)
+    let theme = settings.theme;
+    let response = store_settings(&app, &folder, settings)?;
+    set_theme(&handle, theme);
+    Ok(response)
 }
 
 #[tauri::command(async)]
@@ -188,14 +202,40 @@ fn compare(app: State<App>, ids: Vec<usize>) -> Result<Response, String> {
     json(&app.session().compare(&ids))
 }
 
+#[tauri::command(async)]
+fn flame(app: State<App>, id: usize, threads: Option<Vec<usize>>) -> Result<Response, String> {
+    json(&app.session().flame(id, threads.as_deref()))
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ExportFormat {
+    Html,
+    Csv,
+    Json,
+}
+
 /// Asks where to save the report and returns the path, or nothing when cancelled.
 #[tauri::command(async)]
-fn export_report(window: WebviewWindow, app: State<App>, ids: Vec<usize>) -> Result<Option<String>, String> {
-    let picked = window.dialog().file().set_parent(&window).set_title("Save report").set_file_name("thread-dump-report.html").add_filter("HTML", &["html"]).blocking_save_file();
+fn export_report(window: WebviewWindow, app: State<App>, ids: Vec<usize>, format: ExportFormat) -> Result<Option<String>, String> {
+    let (name, extension) = match format {
+        ExportFormat::Html => ("HTML", "html"),
+        ExportFormat::Csv => ("CSV", "csv"),
+        ExportFormat::Json => ("JSON", "json"),
+    };
+    let picked = window.dialog().file().set_parent(&window).set_title("Save report").set_file_name(format!("thread-dump-report.{extension}")).add_filter(name, &[extension]).blocking_save_file();
     let Some(file) = picked else { return Ok(None) };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    let html = report(&app.session().selection(&ids));
-    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    let content = {
+        let session = app.session();
+        let dumps = session.selection(&ids);
+        match format {
+            ExportFormat::Html => report(&dumps),
+            ExportFormat::Csv => export::csv(&dumps),
+            ExportFormat::Json => export::json(&dumps)?,
+        }
+    };
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
 }
 
@@ -203,7 +243,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![startup, save_settings, pick_folder, open_paths, open_dialog, close_dump, thread, search, compare, export_report])
+        .invoke_handler(tauri::generate_handler![startup, save_settings, pick_folder, open_paths, open_dialog, close_dump, thread, search, compare, flame, export_report])
         .run(tauri::generate_context!())
         .expect("the application window could not be created");
 }

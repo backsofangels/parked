@@ -1,7 +1,7 @@
 import * as api from "./api.js";
 import { SEVERITIES, SEVERITY, fill, h, icon, plural } from "./dom.js";
 import { inspector } from "./inspector.js";
-import { applyColours, openOptions } from "./options.js";
+import { applyColours, applyTheme, openOptions } from "./options.js";
 import { VIEWS, welcome } from "./views.js";
 
 /** Everything the interface shows follows from this object. */
@@ -15,6 +15,8 @@ export const state = {
   hits: null, // Set of thread indexes, or null without a query
   picked: null, // { dump, index }
   sort: null,
+  compareSort: null, // its own: the columns of Compare are not those of Threads
+  flame: false, // Threads as a flame graph
   excluded: new Set(), // dumps left out of the comparison
   comparison: null,
   compareMonitors: false,
@@ -97,7 +99,9 @@ export async function recompare() {
 export function apply({ dumps, failures, settings }) {
   state.dumps = dumps;
   state.failures = failures;
+  if (failures.length) state.message = null; // the newest notice shows
   state.settings = settings;
+  applyTheme(settings.theme);
   applyColours(settings.colors);
 }
 
@@ -189,7 +193,16 @@ function renderRail() {
         );
       }),
     ),
-    state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+    state.dumps.length > 0 && [
+      h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: () => report("html") }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+      h(
+        "div.formats",
+        null,
+        ["CSV", "JSON"].map((name) =>
+          h("button.quiet", { "data-key": `report-${name}`, "aria-label": `Export as ${name}`, title: name === "CSV" && "One row per thread and dump", disabled: !compared().length, onclick: () => report(name.toLowerCase()) }, name),
+        ),
+      ),
+    ],
     h("button.quiet", { "data-key": "options", disabled: state.busy || !state.settings, onclick: openOptions }, icon("options"), "Options"),
   );
 }
@@ -202,12 +215,19 @@ async function include(id, on) {
   renderInspector();
 }
 
-async function report() {
+const EXPORTS = { html: ["Report", "The report"], csv: ["CSV", "The CSV file"], json: ["JSON", "The JSON file"] };
+let exporting = false; // one save dialog at a time
+async function report(format) {
+  if (exporting) return;
+  exporting = true;
+  const [saved, unsaved] = EXPORTS[format];
   try {
-    const path = await api.exportReport(compared().map((d) => d.id));
-    if (path) state.message = { kind: "done", text: `Report saved to ${path}` };
+    const path = await api.exportReport(compared().map((d) => d.id), format);
+    if (path) state.message = { kind: "done", text: `${saved} saved to ${path}` };
   } catch (error) {
-    state.message = { kind: "error", text: `The report was not saved: ${error}` };
+    state.message = { kind: "error", text: `${unsaved} was not saved: ${error}` };
+  } finally {
+    exporting = false;
   }
   renderNotice();
 }
@@ -233,10 +253,11 @@ function renderNotice() {
   const { failures, message } = state;
   const group = (title, list) => list.length > 0 && [h("b", null, title), list.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message))];
   const files = failures.filter((f) => !f.settings);
-  const text = failures.length
+  // apply() drops the message when new failures arrive, so a message is always the newer one.
+  const text = !message && failures.length
     ? h("div", null, group(`${plural(files.length, "file")} could not be opened`, files), group("Problem with the settings", failures.filter((f) => f.settings)))
     : message && h("p", null, message.text);
-  $("notice").className = failures.length ? "error" : (message?.kind ?? "");
+  $("notice").className = message ? message.kind : failures.length ? "error" : "";
   fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
 }
 
@@ -250,9 +271,12 @@ function renderStrip() {
     // Built once per dump, so that tearing a band can be animated.
     const n = counts(d);
     stripFor = d;
+    // A band without threads cannot be clicked, so leaving it torn would empty the list for good.
+    for (const [s] of SEVERITIES) if (!n[s]) state.torn.delete(s);
+    // Unknown has a band only when the dump has such a thread.
     fill(
       strip,
-      SEVERITIES.map(([s, label]) =>
+      SEVERITIES.filter(([s]) => s !== "unknown" || n[s]).map(([s, label]) =>
         h(`button.band.${s}`, { "data-severity": s, "data-key": `band-${s}`, disabled: !n[s], vars: { "flex-grow": n[s] }, onclick: () => tear(s) }, h("b", null, n[s].toLocaleString("en")), h("span", null, label)),
       ),
     );
@@ -270,6 +294,7 @@ function tear(severity) {
   renderTabs();
   renderStrip();
   renderView();
+  renderInspector(); // the view may have become Threads in Flame mode
 }
 
 function renderView() {
@@ -280,7 +305,7 @@ function renderView() {
 
 export function renderInspector() {
   const panel = $("inspector");
-  panel.hidden = !state.dumps.length || !VIEWS[state.view].inspector;
+  panel.hidden = !state.dumps.length || !VIEWS[state.view].inspector || (state.view === "threads" && state.flame);
   if (!panel.hidden) inspector(panel);
 }
 
@@ -317,5 +342,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+applyTheme("system"); // before the settings arrive, so a dark desktop gets no white flash
 render();
 load(api.startup());

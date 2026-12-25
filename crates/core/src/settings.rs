@@ -13,6 +13,17 @@ pub struct Settings {
     pub colors: BTreeMap<Severity, String>,
     /// Where the dialog to open dumps starts.
     pub directory: Option<String>,
+    pub theme: Theme,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// What the operating system uses.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 /// A stack the user wants to recognise.
@@ -99,6 +110,13 @@ mod tests {
         let text = "0SECTION       TITLE subcomponent dump routine\n3XMTHREADINFO      \"w\" J9VMThread:0x1, state:CW, prio=5\n4XESTACKTRACE                at java/lang/Object.wait(java.base@11/Object.java:221)\n";
         let t = crate::parse("x", text).remove(0).threads.remove(0);
         assert!(pattern("at java/lang/Object.wait(java.base@11/Object.java:221)").matches(&t));
+    }
+
+    #[test]
+    fn settings_from_before_the_theme_still_load() {
+        let old: Settings = serde_json::from_str(r#"{"directory":"d"}"#).unwrap();
+        assert_eq!((old.theme, old.directory.as_deref()), (Theme::System, Some("d")));
+        assert_eq!(serde_json::to_value(Settings { theme: Theme::Dark, ..old }).unwrap()["theme"], "dark");
     }
 
     #[test]
