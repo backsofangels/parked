@@ -286,6 +286,7 @@ function tear(severity) {
   renderTabs();
   renderStrip();
   renderView();
+  renderInspector(); // the view may have become Threads in Flame mode
 }
 
 function renderView() {

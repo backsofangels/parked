@@ -126,7 +126,7 @@ const TOP = 15;
 export function cpu(d) {
   const timed = d.threads.flatMap((t, index) => (t.cpu_ms === null ? [] : [{ ...t, index }])).sort((a, b) => b.cpu_ms - a.cpu_ms);
   if (!timed.length) {
-    return h("div.page", null, h("section.finding", null, h("h2", null, "This dump has no CPU times"), h("p", null, "IBM and OpenJ9 javacores record the CPU time of each thread. HotSpot dumps from jstack or jcmd include it from JDK 11.")));
+    return h("div.page", null, h("section.finding", null, h("h2", null, "This dump has no CPU times"), h("p", null, "IBM and OpenJ9 javacores record the CPU time of each thread. HotSpot dumps from jstack or jcmd Thread.print include it from JDK 11." + (d.format === "dumptofile" ? " Thread.dump_to_file does not." : ""))));
   }
   const top = timed.slice(0, TOP);
   const rest = timed.slice(TOP);
