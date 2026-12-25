@@ -184,7 +184,7 @@ components:
 
 A triage tag is the card tied to a casualty. It has solid colour bands, and the bands are torn off to show how urgent the case is. Parked treats threads the same way. Every thread arrives sorted by severity, and the severity bands are the loudest thing in the window.
 
-Everything around the bands stays quiet. A deep blue shell holds the open dumps. The rest is card (white, or near-black blue in the dark theme), dark printed labels, and thin lines. The layout is dense, because a dump can hold thousands of threads, and the text is chosen so that similar characters are easy to tell apart.
+Everything around the bands stays quiet. A deep blue shell holds the open dumps. The rest is card (white, or near-black blue in the dark theme), printed labels, and thin lines. The layout is dense, because a dump can hold thousands of threads, and the text is chosen so that similar characters are easy to tell apart.
 
 There are two surfaces. The desktop window is the main one. The exported HTML report uses the same colours, tags, and type roles in a plain, printable page.
 
@@ -332,7 +332,7 @@ Plain and compact.
 - **Default:** card with Action Blue text and 3px 12px padding.
 - **Hover / Active / Focus:** Pale Tint with a Pen Blue edge on hover, Selected Blue when pressed, and a 2px Pen Blue outline with a 2px gap for keyboard focus. The outline is white on the rail.
 - **Rail primary:** "Open dumps" is white, 38px high, and full width.
-- **Rail quiet:** "Options" and "Export report" are an outline on the shell with white text.
+- **Rail quiet:** "Options", "Export report", "CSV" and "JSON" are an outline on the shell with white text.
 - **Disabled:** 55% opacity.
 
 ### Switch
@@ -350,7 +350,7 @@ Patterns the user names are printed labels: sans, never shortened like method na
 Two plain tables, thread pools and requests in progress, with no severity colours. The first cell of a row is a link that filters Threads to the row's threads. The tab is shown only when the current dump has pools or requests; ten tabs must still fit at 900px.
 
 ### State Labels
-IDLE, LISTEN, and KEEP-ALIVE mark threads that only wait for work. VIRTUAL marks a virtual thread. They are slate text without a fill (`.state-label`), never severity colours. In the thread table the labels sit after the thread name in `.named`, so the table is no wider: VIRTUAL first, then the waiting label. In the inspector header VIRTUAL follows the severity tag. It appears only when `virtual === true`; `false` and `null` show nothing, and no label ever says "platform". In the monitor tree, each thread shows its direct and total waiters in slate.
+IDLE, LISTEN, and KEEP-ALIVE mark threads that only wait for work. `virtual`, in lower case because it is a property and not a wait, marks a virtual thread. They are slate text without a fill (`.state-label`), never severity colours. In the thread table the labels sit after the thread name in `.named`, so the table is no wider: `virtual` first, then the waiting label. In the inspector header `virtual` follows the severity tag. It appears only when `virtual === true`; `false` and `null` show nothing, and no label ever says "platform". In the monitor tree, each thread shows its direct and total waiters in slate.
 
 ### Cards / Containers
 - **Dump card:** time, file name, thread count, and a small severity bar. The current card uses the card colour (with the ring in dark); the others are Raised Shell.
@@ -378,9 +378,9 @@ Tabs are text buttons in slate. The current tab is Action Blue with a 3px line b
 Headers are slate on Pale Tint and stay in view. Rows are 32px with a light line below. Hover uses Pale Tint and selection uses Selected Blue. Arrow keys, Page Up, Page Down, Home, and End move the selection. Long names are cut in the middle, because names in a thread pool differ at the end, and the full name is in the tooltip.
 
 ### Compare: CPU used
-A column right after Thread, so that it stays in sight with many dumps: header "CPU used", 232px, `numeric`, sortable, `span.value`. The text is `1.2 s, 12% of a core`: the time used between the first and last compared dump, then its share. The share appears only when `seconds > 0`; a share above zero that rounds to 0 reads `<1% of a core`. A thread without data has an empty cell, never `0 ms`. The column is absent with one dump or when no row has data. Compare keeps its own sort state (not the one of Threads), and passes it to the table only while the column exists.
+A column right after Thread, so that it is visible without scrolling sideways: header "CPU used", 232px, `numeric`, sortable, `span.value`. The text is `1.2 s, 12% of a core`: the time used between the first and last compared dump, then its share. The share appears only when `seconds > 0`; a share above zero that rounds to 0 reads `<1% of a core`. A thread without data has an empty cell, never `0 ms`. The column is absent with one dump or when no row has data. Compare keeps its own sort state (not the one of Threads), and passes it to the table only while the column exists.
 
-Above the toolbar, in `dl.numbers`, "Most CPU between dumps" shows the top thread over all rows, even the ones that "Hang suspects only" hides: a `button.thread` with its name, then the time in `span.value`. It picks the thread in the last dump that has it. It is absent when the column is.
+Above the toolbar, in `dl.numbers`, "Most CPU between dumps" shows the top thread over all rows, even the ones that "Hang suspects only" hides: a `button.thread` with its name, then the time in `span.value`. It picks the thread in the last dump that has it. It is absent with one dump or when no row has CPU data, and stays in Monitors mode otherwise.
 
 ### Export Formats
 `div.formats` sits under "Export report" in the rail and holds two quiet buttons, "CSV" and "JSON" (`aria-label` "Export as CSV" and "Export as JSON"). `#rail .formats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: -8px }`, so that the three read as one group. Each is `button.quiet`. They appear, are disabled, and follow the ticked dumps exactly as "Export report" does. The CSV tooltip reads "One row per thread and dump". Notices: "CSV saved to {path}", "The CSV file was not saved: {error}", and the same for JSON.
@@ -392,11 +392,12 @@ The second view of Threads, not a tab. A `.switch` (`role="group"`, `aria-label=
 div.flame                 column, fills .fill
   div.flame-info          the chosen frame, one wrapping line
     span.value.flame-name, span.flame-count, button.flame-show, button.flame-reset
-  div.flame-plot          scrolls; side padding 28px
+  div.flame-plot          scrolls; holds the boxes
     button.flame-box.app | .jdk
   p.flame-note            only when something is left out
 ```
 
+- **Plot:** `.flame-plot { position: relative; flex: 1; min-height: 0; margin: 0 28px; overflow: auto }`, with no side padding, because percentages of absolute children ignore it. It has `role="group"` and `aria-label="Flame graph. Use the arrow keys to move between frames."`
 - **Order:** outermost frame at the top, callees below. Width is the share of the drawn threads. `--x` and `--w` are percentages, `--d` is the depth, set with `vars`.
 - **Box:** absolute, `left: var(--x)`, `width: var(--w)`, `top: calc(var(--d) * 23px)`, 22px high, 2px radius, 13px/22px mono, `text-indent: 4px`, `white-space: nowrap`, `overflow: hidden`. Reset the button defaults (`min-height: 0; min-width: 0; padding: 0; border: 0; display: block; text-align: left`). The edge is `inset 0 0 0 1px var(--control-line)`.
 - **Label:** `Class.method`, only on boxes 40px or wider. `title` and `aria-label` always give the full method, thread count and share.
@@ -405,7 +406,7 @@ div.flame                 column, fills .fill
 - **Zoom:** a click makes the frame full width. Its ancestors stay above as full-width boxes with class `.above` (card fill, muted text); clicking one zooms to it. "Zoom out" (`.flame-reset`, shown only when zoomed) returns to the whole graph.
 - **Info line:** follows focus and click, not hover, so that its button does not change under the pointer. It reads the full method, then `1,204 threads, 38% of 3,160`, then "Show these threads", which filters and switches to List. Before a choice it reads "Select a frame to see its full name."
 - **Keyboard:** one box is in the tab order. Up goes to the caller, Down to the widest callee, Left and Right to the neighbours, Home to the first outermost frame. Enter and Space zoom. Escape zooms out one level.
-- **Limits:** at most 3,000 boxes, none narrower than 2px; redraw when the plot resizes. Notes, as needed: "{n} threads without a Java stack are not drawn.", "{n} rare frames are not included.", "Zoom in to see frames too narrow to draw."
+- **Limits:** at most 3,000 boxes, widest first with ties to the lower depth (ancestors stay connected), none narrower than 2px; redraw when the plot resizes. Notes, as needed: "{n} threads without a Java stack are not drawn.", "{n} rare frames are not included.", "Zoom in to see the frames not drawn."
 - **Messages** (`p.empty`): "Drawing the flame graph…"; "No thread matches. Clear the search or put the torn bands back."; "No thread shown has a Java stack."; "The flame graph could not be drawn: {error}".
 
 ### Unknown State
