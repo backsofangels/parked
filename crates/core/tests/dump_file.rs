@@ -97,6 +97,21 @@ fn does_not_claim_what_the_dump_does_not_prove() {
 }
 
 #[test]
+fn doubtful_owners_hold_nothing() {
+    let wait = "    at java.base/java.lang.Object.wait0(Native Method)\n    at a.B.c(B.java:1)\n    - locked <L@1>";
+    let park = "    at jdk.internal.misc.Unsafe.park(Native Method)\n    - parking to wait for <S@2>, owner";
+    let time = "2026-01-01T00:00:00Z";
+    let d = one(&format!(
+        "{HEAD}#1 \"notified\" WAITING {time}\n{wait}\n\n#2 \"blocked\" BLOCKED {time}\n    - waiting to lock <L@1>\n\n\
+         #3 \"w5\" WAITING {time}\n{park} #5\n\n#4 \"w6\" WAITING {time}\n{park} #6\n\n#5 \"a\" RUNNABLE {time}\n\n#6 \"b\" RUNNABLE {time}\n"
+    ));
+    assert!(d.threads.iter().all(|t| t.holds.is_empty()));
+    assert_eq!(named(&d, "blocked").waiting.as_ref().unwrap().owner, Owner::Unknown);
+    assert_eq!(named(&d, "w5").waiting.as_ref().unwrap().owner, Owner::Thread(4));
+    assert_eq!(named(&d, "w6").waiting.as_ref().unwrap().owner, Owner::Thread(5));
+}
+
+#[test]
 fn damaged_and_hostile_input_never_panics() {
     for text in [TEXT21, JSON21, TEXT27, JSON27] {
         for end in (0..text.len()).step_by(37) {

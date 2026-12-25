@@ -289,9 +289,8 @@ fn build(raw: Raw) -> (Thread, Option<String>) {
     };
     t.raw_state = raw.state;
 
-    // A notified thread queueing for its monitor: the dump names neither, and still lists it as locked.
-    let reentering = t.state == State::Blocked
-        && raw.blocked_on.is_none()
+    // In `Object.wait` with no monitor named (as after a notify), the one released is still listed as locked.
+    let released = raw.blocked_on.is_none()
         && raw.waiting_on.is_none()
         && frames.first().is_some_and(|f| method(f) == "java.lang.Object.wait0");
 
@@ -307,7 +306,7 @@ fn build(raw: Raw) -> (Thread, Option<String>) {
         owner = tid.clone();
     }
 
-    if !reentering {
+    if !released {
         let mut held = HashSet::new();
         for id in raw.locked.iter().filter_map(|(_, id)| id.as_ref()) {
             // `waitingOn` also appears as locked at a deeper frame, but was released.
@@ -364,6 +363,14 @@ fn finish(dump: &mut Dump, threads: Vec<Raw>) {
     }
 
     let by_id = dump.by_id();
+    // Threads are not read at one instant, so waiters on one lock can name different owners.
+    let mut named: HashMap<String, Option<String>> = HashMap::new();
+    for (t, tid) in dump.threads.iter().zip(&park_owners) {
+        let (Some(wait), Some(tid)) = (&t.waiting, tid) else { continue };
+        if wait.kind == WaitKind::Park {
+            named.entry(wait.lock.id.clone()).and_modify(|n| *n = n.take().filter(|n| n == tid)).or_insert_with(|| Some(tid.clone()));
+        }
+    }
     let mut parked = Vec::new();
     for (i, (t, tid)) in dump.threads.iter_mut().zip(park_owners).enumerate() {
         let Some(wait) = &mut t.waiting else { continue };
@@ -372,7 +379,9 @@ fn finish(dump: &mut Dump, threads: Vec<Raw>) {
                 let tid = format!("#{tid}");
                 match by_id.get(&tid) {
                     Some(&o) if o != i => {
-                        parked.push((o, wait.lock.clone()));
+                        if named[&wait.lock.id].is_some() {
+                            parked.push((o, wait.lock.clone()));
+                        }
                         Owner::Thread(o)
                     }
                     Some(_) => Owner::Unknown,
