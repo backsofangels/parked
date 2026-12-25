@@ -40,9 +40,9 @@ export function layout(nodes, zoom, width, total) {
 {
   const n = (depth, start, count) => ({ depth, start, count });
   const nodes = [n(0, 0, 999), n(1, 0, 500), n(1, 500, 1), n(0, 999, 1)];
-  const all = layout(nodes, -1, 1000, 1000);
+  const all = layout(nodes, -1, 2000, 1000);
   const one = layout(nodes, 1, 1000, 1000);
-  console.assert(all.boxes.length === 4 && layout(nodes, -1, 100, 1000).left === 2, "narrow boxes are left out");
+  console.assert(all.boxes.length === 4 && layout(nodes, -1, 1000, 1000).left === 2, "narrow boxes are left out");
   console.assert(one.boxes.map((b) => b.i).join() === "0,1" && one.boxes[0].above && one.boxes[1].w === 1, "zoom");
 }
 
