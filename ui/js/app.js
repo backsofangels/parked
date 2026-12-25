@@ -99,6 +99,7 @@ export async function recompare() {
 export function apply({ dumps, failures, settings }) {
   state.dumps = dumps;
   state.failures = failures;
+  if (failures.length) state.message = null; // the newest notice shows
   state.settings = settings;
   applyTheme(settings.theme);
   applyColours(settings.colors);
@@ -215,13 +216,18 @@ async function include(id, on) {
 }
 
 const EXPORTS = { html: ["Report", "The report"], csv: ["CSV", "The CSV file"], json: ["JSON", "The JSON file"] };
+let exporting = false; // one save dialog at a time
 async function report(format) {
+  if (exporting) return;
+  exporting = true;
   const [saved, unsaved] = EXPORTS[format];
   try {
     const path = await api.exportReport(compared().map((d) => d.id), format);
     if (path) state.message = { kind: "done", text: `${saved} saved to ${path}` };
   } catch (error) {
     state.message = { kind: "error", text: `${unsaved} was not saved: ${error}` };
+  } finally {
+    exporting = false;
   }
   renderNotice();
 }
@@ -247,10 +253,11 @@ function renderNotice() {
   const { failures, message } = state;
   const group = (title, list) => list.length > 0 && [h("b", null, title), list.map((f) => h("p", null, h("span.value", null, f.path), " ", f.message))];
   const files = failures.filter((f) => !f.settings);
-  const text = failures.length
+  // apply() drops the message when new failures arrive, so a message is always the newer one.
+  const text = !message && failures.length
     ? h("div", null, group(`${plural(files.length, "file")} could not be opened`, files), group("Problem with the settings", failures.filter((f) => f.settings)))
     : message && h("p", null, message.text);
-  $("notice").className = failures.length ? "error" : (message?.kind ?? "");
+  $("notice").className = message ? message.kind : failures.length ? "error" : "";
   fill($("notice"), $("notice").className === "error" && icon("warning"), text, text && h("button.icon-only", { "aria-label": "Dismiss", onclick: dismiss }, icon("close")));
 }
 

@@ -383,7 +383,7 @@ function cpuUsed(ms, seconds) {
 
 export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
 
-const UNMATCHED = "Threads cannot be matched between these formats. Compare dumps of one format.";
+const UNMATCHED = "Threads cannot be matched between these formats. Compare dumps of one format: untick the dumps of the other format in the list on the left.";
 
 function compareView() {
   const dumps = compared();
