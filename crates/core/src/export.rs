@@ -17,6 +17,7 @@ pub fn csv(dumps: &[(&Dump, &Analysis)]) -> String {
                 Owner::Missing(name) => name,
                 Owner::Unowned | Owner::Unknown => "",
             });
+            let lock = |l: &Lock| lock(dump.format, l);
             let holds: Vec<String> = t.holds.iter().map(lock).collect();
             let row = [
                 text(&dump.label),
@@ -28,7 +29,7 @@ pub fn csv(dumps: &[(&Dump, &Analysis)]) -> String {
                 format!("{severity:?}").to_lowercase(),
                 format!("{:?}", t.state).to_lowercase(),
                 text(&t.raw_state),
-                t.daemon.to_string(),
+                t.daemon.map(|d| d.to_string()).unwrap_or_default(),
                 t.priority.map(|p| p.to_string()).unwrap_or_default(),
                 t.cpu_ms.map(|c| c.to_string()).unwrap_or_default(),
                 t.allocated.map(|a| a.to_string()).unwrap_or_default(),
@@ -45,17 +46,31 @@ pub fn csv(dumps: &[(&Dump, &Analysis)]) -> String {
 }
 
 /// `class@address`, or the class alone when the dump gives no address.
-fn lock(lock: &Lock) -> String {
-    if lock.id.is_empty() { lock.class.clone() } else { format!("{}@{}", lock.class, lock.id) }
+fn lock(format: Format, lock: &Lock) -> String {
+    match lock.id.as_str() {
+        "" => lock.class.clone(),
+        // A dump_to_file id already starts with the class.
+        id if format == Format::DumpToFile => id.to_string(),
+        id => format!("{}@{id}", lock.class),
+    }
 }
 
 /// A cell of text from a dump: never a spreadsheet formula, quoted as RFC 4180 says.
 fn text(value: &str) -> String {
-    let guard = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) { "'" } else { "" };
-    if value.contains([',', '"', '\r', '\n']) {
-        format!("\"{guard}{}\"", value.replace('"', "\"\""))
+    // Where the list separator is `;`, Excel starts a new cell there too, so those starts are guarded as well.
+    let mut safe = String::with_capacity(value.len());
+    let mut start = true;
+    for c in value.chars() {
+        if start && matches!(c, '=' | '+' | '-' | '@' | '\t' | '\r') {
+            safe.push('\'');
+        }
+        start = matches!(c, ';' | '\r' | '\n') || start && c == '"';
+        safe.push(c);
+    }
+    if safe.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", safe.replace('"', "\"\""))
     } else {
-        format!("{guard}{value}")
+        safe
     }
 }
 
@@ -149,6 +164,22 @@ mod tests {
             assert!(text(start).trim_start_matches('"').starts_with('\''), "{start:?}");
         }
         assert_eq!(text("a-b"), "a-b");
+        assert_eq!(text("x;=cmd|'/C calc'!A0;"), "x;'=cmd|'/C calc'!A0;");
+        assert_eq!(text("x;\"=cmd"), "\"x;\"\"'=cmd\"");
+        assert_eq!(text("x\n@a"), "\"x\n'@a\"");
+    }
+
+    #[test]
+    fn csv_and_json_of_a_dump_to_file_invent_nothing() {
+        let mut d = Dump::new(Format::DumpToFile, "x");
+        let mut t = Thread::new("t".into(), 1);
+        t.holds.push(Lock { id: "a.B@1f".into(), class: "a.B".into() });
+        d.threads = vec![t];
+        let a = analyze(&d);
+        // virtual, severity, state, raw_state, daemon
+        let out = csv(&[(&d, &a)]);
+        assert!(out.contains(",t,,,,internal,unknown,,,") && out.ends_with(",a.B@1f\r\n") && !out.contains("a.B@a.B"), "{out}");
+        assert!(json(&[(&d, &a)]).unwrap().contains("\"daemon\":null"));
     }
 
     #[test]

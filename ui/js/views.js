@@ -238,6 +238,9 @@ function showFrame(threads, method) {
 
 // Monitors
 
+/** A dump_to_file with locks but no park owner (all of JDK 25) shows no j.u.c. contention. */
+export const noParkOwners = (d) => d.format === "dumptofile" && d.shows_locks && !d.shows_synchronizers;
+
 function monitors(d) {
   if (!d.shows_locks) return h("div.page", null, h("p.empty", null, "This dump does not record locks."));
   const all = d.analysis.monitors;
@@ -302,7 +305,8 @@ function monitors(d) {
       h("label.check", null, h("input", { type: "checkbox", "data-key": "all-monitors", checked: state.allMonitors, onchange: (e) => update({ allMonitors: e.target.checked }) }), "Include locks that block nobody"),
       h("span.count", null, plural(list.length, "lock")),
     ),
-    list.length === 0 && h("p.empty", null, "No thread is blocked on a lock in this dump."),
+    noParkOwners(d) && h("p", null, "j.u.c. owners not given: threads queued on a java.util.concurrent lock are not counted as blocked here."),
+    list.length === 0 && h("p.empty", null, noParkOwners(d) ? "No thread is blocked on a monitor in this dump." : "No thread is blocked on a lock in this dump."),
     list.slice(0, 300).map((m) =>
       h(
         "section.monitor",
@@ -330,14 +334,16 @@ function pools(d) {
   const filter = (key, label, text, threads) =>
     h("button.thread", { "data-key": key, title: `Show these threads`, onclick: () => show("threads", { only: { label, threads: new Set(threads) }, torn: [] }) }, text);
   const number = (n) => h("td.numeric.value", null, n.toLocaleString("en"));
+  // Without states a thread may be blocked or busy: a 0 would claim it is neither.
+  const stated = (n) => (d.shows_states ? number(n) : h("td.numeric", null, h("span.none", null, "Not given")));
   const head = (names, numbers) => h("thead", null, h("tr", null, names.map((n) => h("th", { scope: "col" }, n)), numbers.map((n) => h("th.numeric", { scope: "col" }, n))));
   return h(
     "div.page.wide",
     null,
     pools.length > 0 && [
       heading("Thread pools"),
-      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, or waiting for connections (LISTEN, KEEP-ALIVE)."),
-      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), number(p.blocked), number(p.busy), number(p.other))))),
+      h("p", null, "Threads whose names differ only in the number at the end. The dump does not show a pool's maximum size. Other: no Java stack, waiting for connections (LISTEN, KEEP-ALIVE), or a state the dump does not give."),
+      h("table.plain", null, head(["Pool"], ["Threads", "Idle", "Blocked", "Busy", "Other"]), h("tbody", null, pools.slice(0, MAX_GROUPS).map((p, i) => h("tr", null, h("td", null, filter(`pool-${i}`, `Pool: ${p.name}`, p.name, p.threads)), number(p.total), number(p.idle), stated(p.blocked), stated(p.busy), number(p.other))))),
       unlisted(pools, "pool"),
     ],
     requests.length > 0 && [
@@ -377,6 +383,8 @@ function cpuUsed(ms, seconds) {
 
 export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
 
+const UNMATCHED = "Threads cannot be matched between these formats. Compare dumps of one format.";
+
 function compareView() {
   const dumps = compared();
   const c = state.comparison;
@@ -392,7 +400,7 @@ function compareView() {
   const last = top?.cells.findLastIndex(Boolean);
   const facts = [
     !single && c.seconds !== null && ["Time covered", duration(c.seconds * 1000)],
-    !single && ["Hang suspects", suspects],
+    !single && !c.mixed_formats && ["Hang suspects", suspects],
     gcs !== null && ["Collections per minute", gcs],
     failures !== null && ["Allocation failures per minute", failures],
   ];
@@ -407,6 +415,8 @@ function compareView() {
       h("div.switch", { role: "group", "aria-label": "Compare" }, mode("Threads", false), mode("Monitors", true)),
       !state.compareMonitors && !single && h("label.check", null, h("input", { type: "checkbox", "data-key": "suspects", checked: state.suspectsOnly, onchange: (e) => update({ suspectsOnly: e.target.checked }) }), "Hang suspects only"),
     ),
+    // With "Hang suspects only", the empty table already says it.
+    c.mixed_formats && (state.compareMonitors || !state.suspectsOnly) && h("p.empty", null, UNMATCHED),
     h("div.fill", null, state.compareMonitors ? compareMonitors(c, dumps) : compareThreads(c, dumps)),
   ];
 }
@@ -417,7 +427,7 @@ function compareThreads(c, dumps) {
   const single = dumps.length === 1;
   const rows = !single && state.suspectsOnly ? c.threads.filter((r) => r.suspect) : c.threads.filter((r) => r.cells.some((x) => x && x.severity !== "internal"));
   const cell = (x, r, i) => {
-    if (!x) return h("span.void", null, r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
+    if (!x) return h("span.void", null, c.mixed_formats ? "" : r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
     return h("span.cell", { class: x.unchanged && "same", "data-pick": String(i) }, tag(x.severity), x.unchanged ? h("span.value", { title: x.top }, "same stack") : frame(x.top));
   };
   const timed = !single && c.threads.some((r) => r.cpu_delta_ms !== null);
@@ -431,7 +441,7 @@ function compareThreads(c, dumps) {
       pick(dumps[i].id, r.cells[i].thread);
     },
     isPicked: (r) => state.picked && r.cells[dumps.findIndex((d) => d.id === state.picked.dump)]?.thread === state.picked.index,
-    empty: single ? "No thread in this dump has a Java stack." : "No thread keeps the same suspicious stack in every dump.",
+    empty: single ? "No thread in this dump has a Java stack." : c.mixed_formats ? UNMATCHED : "No thread keeps the same suspicious stack in every dump.",
     columns: [
       { key: "name", label: "Thread", width: "176px", cell: (r) => cut(r.name) },
       timed && { key: "cpu", label: "CPU used", width: "232px", numeric: true, cell: (r) => (r.cpu_delta_ms === null ? "" : h("span.value", null, cpuUsed(r.cpu_delta_ms, c.seconds))), value: (r) => r.cpu_delta_ms ?? -1 },

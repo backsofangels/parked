@@ -41,6 +41,8 @@ pub struct MonitorRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Comparison {
+    /// Threads of different formats cannot be matched, so there are no rows to trust.
+    pub mixed_formats: bool,
     /// Hang suspects first.
     pub threads: Vec<ThreadRow>,
     /// Only monitors with waiting threads in at least one dump.
@@ -71,6 +73,7 @@ pub fn compare(dumps: &[(&Dump, &Analysis)]) -> Comparison {
     }
     let time = |d: Option<&(&Dump, &Analysis)>| d.and_then(|d| d.0.at);
     Comparison {
+        mixed_formats: dumps.windows(2).any(|d| d[0].0.format != d[1].0.format),
         threads,
         monitors: monitor_rows(dumps),
         seconds: time(dumps.first()).zip(time(dumps.last())).filter(|_| !mixed_clocks(dumps)).map(|(a, b)| (b - a) as f64 / 1000.0),

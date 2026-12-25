@@ -189,6 +189,11 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
             queued.push((at(&w.lock), i, w));
         }
     }
+    // dump_to_file names a lock by class and identity hash, which two objects can share.
+    let by_hash = dump.format == Format::DumpToFile;
+    // Its threads are not read at one instant either, so blocked waiters can name different owners.
+    let mut named: Vec<Option<Owner>> = vec![None; found.len()];
+    let mut disputed = vec![false; found.len()];
     for (m, i, w) in queued {
         let monitor = &mut found[m];
         let blocked = w.kind == WaitKind::Enter || needs_held_lock(&dump.threads[i]);
@@ -196,10 +201,11 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
         if blocked || monitor.blocked.is_empty() {
             monitor.owner = w.owner.clone();
         }
+        if by_hash && blocked && w.owner != Owner::Unknown {
+            disputed[m] |= *named[m].get_or_insert_with(|| w.owner.clone()) != w.owner;
+        }
         if blocked { &mut monitor.blocked } else { &mut monitor.waiting }.push(i);
     }
-    // dump_to_file names a lock by class and identity hash, which two objects can share.
-    let by_hash = dump.format == Format::DumpToFile;
     let mut claimed: Vec<Option<usize>> = vec![None; found.len()];
     for (m, i) in owned {
         // The owner a parked thread gives by id is exact.
@@ -209,6 +215,9 @@ fn monitors(dump: &Dump, deadlocks: &[Vec<usize>]) -> Vec<Monitor> {
         }
         let first = *claimed[m].get_or_insert(i);
         found[m].owner = if by_hash && first != i { Owner::Unknown } else { Owner::Thread(i) };
+    }
+    for (monitor, _) in found.iter_mut().zip(disputed).filter(|(_, disputed)| *disputed) {
+        monitor.owner = Owner::Unknown;
     }
     set_behind(dump, deadlocks, &mut found);
     found.sort_by_key(|m| std::cmp::Reverse((m.behind, m.blocked.len(), m.waiting.len())));
@@ -509,6 +518,10 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
                 "The dump shows this lock without an owner.".into(),
                 "The lock may have been released just before the dump. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
             ),
+            Owner::Unknown if dump.format == Format::DumpToFile && m.blocked.iter().any(|i| needs_held_lock(&dump.threads[*i])) => (
+                "Threads waiting for this lock name different owners, because they were not read at one instant.".into(),
+                "Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
+            ),
             Owner::Unknown => (
                 "The dump does not say who holds this lock.".into(),
                 "The lock may have just been released, or its owner may be missing from the dump, such as a virtual thread. Take two more dumps a few seconds apart and check whether the same threads are still blocked.",
@@ -573,9 +586,9 @@ fn findings(dump: &Dump, deadlocks: &[Vec<usize>], monitors: &[Monitor]) -> Vec<
         add(Level::Note, None, "Threads are not captured at one instant".into(), detail.into(), advice, vec![]);
     }
     if dump.omitted_threads > 0 {
-        let title = format!("{} of the file not shown", count(dump.omitted_threads, "thread"));
+        let title = format!("{} not shown", count(dump.omitted_threads, "thread"));
         let detail = "Every number and finding here leaves them out.";
-        let advice = "Check the dump file for threads that are cut off or damaged, and whether it holds more than 500,000 threads.";
+        let advice = "Check the dump file for threads that are cut off or damaged. A very large file is only read in part, and virtual threads that the JVM does not list are only counted.";
         add(Level::Note, None, title, detail.into(), advice, vec![]);
     }
     found

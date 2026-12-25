@@ -104,6 +104,8 @@ fn unzip(zip: &[u8], limits: &Limits, left: &mut u64, visit: &mut Visit) -> Resu
     if count > limits.entries {
         return Err(format!("The zip file has {count} entries; at most {} can be opened.", limits.entries));
     }
+    // Entries that share their bytes would have them decompressed once each, for nothing.
+    let mut compressed = 0;
     for _ in 0..count {
         if u32_at(zip, at) != Some(0x0201_4B50) {
             return Err(DAMAGED.into());
@@ -124,7 +126,12 @@ fn unzip(zip: &[u8], limits: &Limits, left: &mut u64, visit: &mut Visit) -> Resu
         } else if [packed, size, local].contains(&u32::MAX) {
             Err(ZIP64.into())
         } else {
-            match (method, stored_bytes(zip, local as usize, packed as usize)) {
+            let stored = stored_bytes(zip, local as usize, packed as usize);
+            compressed += stored.map_or(0, <[u8]>::len);
+            if compressed > zip.len() {
+                return Err("The zip file is damaged: its entries overlap.".into());
+            }
+            match (method, stored) {
                 (_, None) => Err(DAMAGED.into()),
                 (0, Some(raw)) => read_entry(raw, limits, left),
                 (8, Some(raw)) => read_entry(DeflateDecoder::new(raw), limits, left),
@@ -301,6 +308,19 @@ mod tests {
         assert!(error(&patched(20, &0x00FF_FFFFu32.to_le_bytes()), "damaged"));
         assert!(error(&patched(20, &3u32.to_le_bytes()), "damaged"));
         assert!(error(&patched(24, &u32::MAX.to_le_bytes()), "Zip64"));
+    }
+
+    #[test]
+    fn overlapping_entries_are_refused() {
+        let mut z = zip(&[("a", 0, &[b'a'; 1000]), ("b", 0, b"")]);
+        let first = central(&z);
+        let second = first + 46 + 1;
+        // Sizes, checksum and local header offset of the first entry.
+        for field in [16..28, 42..46] {
+            let copy = z[first + field.start..first + field.end].to_vec();
+            z[second + field.start..second + field.end].copy_from_slice(&copy);
+        }
+        assert!(open(z).1.unwrap_err().contains("overlap"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // Figures: the list of dumps, thread states, and CPU time.
 import { choose, clock, counts, manyDays, pick, show, state, tag } from "./app.js";
 import { SEVERITIES, bytes, cut, duration, h, plural } from "./dom.js";
-import { heading, meter, perMinute, percent } from "./views.js";
+import { heading, meter, noParkOwners, perMinute, percent } from "./views.js";
 
 const missing = () => h("span.none", null, "Not given");
 const th = (label, numeric) => h(numeric ? "th.numeric" : "th", { scope: "col" }, label);
@@ -45,7 +45,7 @@ export function dumpList() {
       h("td.numeric", null, gc ? [h("span.value", null, gc.collections.toLocaleString("en")), h("small", null, rate(gc.collections)), gc.seconds >= 1 && h("small", null, `in ${duration(gc.seconds * 1000)}`)] : missing()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.allocation_failures.toLocaleString("en")), h("small", null, rate(gc.allocation_failures))] : missing()),
       // Without -l HotSpot does not name lock owners, so these two can be too low.
-      h("td.numeric", null, d.shows_locks ? [h("span.value", null, new Set(contended.flatMap((m) => m.blocked)).size.toLocaleString("en")), withoutL && h("small", null, "without -l")] : missing()),
+      h("td.numeric", null, d.shows_locks ? [h("span.value", null, new Set(contended.flatMap((m) => m.blocked)).size.toLocaleString("en")), withoutL && h("small", null, "without -l"), noParkOwners(d) && h("small", null, "j.u.c. owners not given")] : missing()),
       h("td.numeric", null, d.shows_locks ? h("span.value", null, contended.length.toLocaleString("en")) : missing()),
     );
   });
@@ -58,6 +58,7 @@ export function dumpList() {
       null,
       "Runnable counts the Runnable severity, as on the severity strip. Blocked on a lock counts threads queued on a lock the dump names, as in Monitors, so it can differ from the strip. Collections and allocation failures come from the recent history each dump keeps, so the time they cover differs.",
       state.dumps.some((d) => !d.shows_synchronizers && d.format !== "dumptofile") && " A dump taken without jstack -l does not name some lock owners, so its lock figures can be too low.",
+      state.dumps.some(noParkOwners) && " A dump_to_file that names no j.u.c. owners does not count the threads queued on those locks as blocked.",
     ),
     h(
       "table.plain.figures.dumps",

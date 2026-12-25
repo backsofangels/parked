@@ -110,7 +110,9 @@ fn comparison(out: &mut String, dumps: &[(&Dump, &Analysis)], c: &Comparison, li
 
     *out += "<h3>Hang suspects</h3>";
     let suspects: Vec<_> = c.threads.iter().filter(|r| r.suspect.is_some()).collect();
-    if suspects.is_empty() {
+    if c.mixed_formats {
+        *out += "<p>Threads cannot be matched between these formats. Compare dumps of one format.</p>";
+    } else if suspects.is_empty() {
         *out += "<p>No thread keeps the same suspicious stack in every dump.</p>";
     } else {
         *out += &format!("<div class=\"scroll\"><table><thead><tr><th scope=\"col\">Thread</th><th scope=\"col\">Why</th>{head}</tr></thead><tbody>");
@@ -137,8 +139,9 @@ fn comparison(out: &mut String, dumps: &[(&Dump, &Analysis)], c: &Comparison, li
         *out += &format!("<h3>Monitors</h3><div class=\"scroll\"><table><thead><tr><th scope=\"col\">Lock</th>{head}</tr></thead><tbody>");
         for r in &c.monitors {
             *out += &format!("<tr><td>{} <span class=\"value\">{}</span></td>", Text(short(&r.lock.class)), Text(&r.lock.id));
-            for cell in &r.cells {
+            for (cell, (dump, _)) in r.cells.iter().zip(dumps) {
                 *out += &match cell {
+                    _ if !dump.shows_locks => "<td>Not given</td>".to_string(),
                     None => "<td>Not in use</td>".to_string(),
                     Some(m) => format!("<td>{} blocked, {} waiting<br>{}</td>", m.blocked, m.waiting, m.owner.as_ref().map_or("No owner".into(), |o| format!("Held by {}", Text(o)))),
                 };
