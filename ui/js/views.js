@@ -377,6 +377,8 @@ function cpuUsed(ms, seconds) {
 
 export const perMinute = (gc, n) => (gc && gc.seconds >= 1 ? ((n * 60) / gc.seconds).toLocaleString("en", { maximumFractionDigits: 1 }) : null);
 
+const UNMATCHED = "Threads cannot be matched between these formats. Compare dumps of one format.";
+
 function compareView() {
   const dumps = compared();
   const c = state.comparison;
@@ -392,7 +394,7 @@ function compareView() {
   const last = top?.cells.findLastIndex(Boolean);
   const facts = [
     !single && c.seconds !== null && ["Time covered", duration(c.seconds * 1000)],
-    !single && ["Hang suspects", suspects],
+    !single && !c.mixed_formats && ["Hang suspects", suspects],
     gcs !== null && ["Collections per minute", gcs],
     failures !== null && ["Allocation failures per minute", failures],
   ];
@@ -407,6 +409,7 @@ function compareView() {
       h("div.switch", { role: "group", "aria-label": "Compare" }, mode("Threads", false), mode("Monitors", true)),
       !state.compareMonitors && !single && h("label.check", null, h("input", { type: "checkbox", "data-key": "suspects", checked: state.suspectsOnly, onchange: (e) => update({ suspectsOnly: e.target.checked }) }), "Hang suspects only"),
     ),
+    c.mixed_formats && h("p.empty", null, UNMATCHED),
     h("div.fill", null, state.compareMonitors ? compareMonitors(c, dumps) : compareThreads(c, dumps)),
   ];
 }
@@ -417,7 +420,7 @@ function compareThreads(c, dumps) {
   const single = dumps.length === 1;
   const rows = !single && state.suspectsOnly ? c.threads.filter((r) => r.suspect) : c.threads.filter((r) => r.cells.some((x) => x && x.severity !== "internal"));
   const cell = (x, r, i) => {
-    if (!x) return h("span.void", null, r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
+    if (!x) return h("span.void", null, c.mixed_formats ? "" : r.cells.slice(0, i).some(Boolean) ? "ended" : "not started");
     return h("span.cell", { class: x.unchanged && "same", "data-pick": String(i) }, tag(x.severity), x.unchanged ? h("span.value", { title: x.top }, "same stack") : frame(x.top));
   };
   const timed = !single && c.threads.some((r) => r.cpu_delta_ms !== null);
@@ -431,7 +434,7 @@ function compareThreads(c, dumps) {
       pick(dumps[i].id, r.cells[i].thread);
     },
     isPicked: (r) => state.picked && r.cells[dumps.findIndex((d) => d.id === state.picked.dump)]?.thread === state.picked.index,
-    empty: single ? "No thread in this dump has a Java stack." : "No thread keeps the same suspicious stack in every dump.",
+    empty: single ? "No thread in this dump has a Java stack." : c.mixed_formats ? UNMATCHED : "No thread keeps the same suspicious stack in every dump.",
     columns: [
       { key: "name", label: "Thread", width: "176px", cell: (r) => cut(r.name) },
       timed && { key: "cpu", label: "CPU used", width: "232px", numeric: true, cell: (r) => (r.cpu_delta_ms === null ? "" : h("span.value", null, cpuUsed(r.cpu_delta_ms, c.seconds))), value: (r) => r.cpu_delta_ms ?? -1 },

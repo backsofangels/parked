@@ -295,3 +295,12 @@ fn a_huge_report_is_capped_and_has_no_dead_links() {
         assert!(ids.contains(target), "{target}");
     }
 }
+
+#[test]
+fn mixed_formats_claim_neither_suspects_nor_free_locks() {
+    let html = build(&["hotspot21-l-1.txt", "dumpfile21.txt"]);
+    assert!(html.contains("Threads cannot be matched between these formats."));
+    assert!(!html.contains("No thread keeps the same suspicious stack"));
+    assert!(html.contains("<td>Not given</td>") && !html.contains("<td>Not in use</td>"));
+    assert!(!build(&["hotspot21-l-1.txt", "hotspot21-l-2.txt"]).contains("cannot be matched"));
+}
