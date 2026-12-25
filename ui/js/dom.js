@@ -32,6 +32,7 @@ export const SEVERITIES = [
   ["blocked", "Blocked"],
   ["waiting", "Waiting"],
   ["runnable", "Runnable"],
+  ["unknown", "Unknown"],
   ["internal", "No Java stack"],
 ];
 export const SEVERITY = Object.fromEntries(SEVERITIES);

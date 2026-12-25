@@ -29,6 +29,8 @@ export function dumpList() {
         ? [used, h("small", null, `${percent(d.heap.used, limit)} of ${bytes(limit)}${soft ? " soft maximum" : ""}`), meter(Math.min(d.heap.used, limit), limit)]
         : [used, h("small", null, "Maximum not given")];
     };
+    // dump_to_file has no -l to add.
+    const withoutL = !d.shows_synchronizers && d.format !== "dumptofile";
     return h(
       "tr",
       { "data-row": true, class: d.id === state.current && "current", onclick: open },
@@ -38,13 +40,13 @@ export function dumpList() {
         h("button.thread", { "data-key": `open-${d.id}`, "aria-label": `${days && d.time ? `${d.time.slice(0, 10)} ` : ""}${clock(d)}, ${d.label}`, "aria-current": d.id === state.current && "true", title: d.path }, clock(d)),
         h("small", null, days && d.time ? `${d.time.slice(0, 10)}, ${d.label}` : d.label),
       ),
-      h("td.numeric", null, h("span.value", null, `${counts(d).runnable.toLocaleString("en")}/${d.threads.length.toLocaleString("en")}`)),
+      h("td.numeric", null, d.shows_states ? h("span.value", null, `${counts(d).runnable.toLocaleString("en")}/${d.threads.length.toLocaleString("en")}`) : [missing(), h("small", null, plural(d.threads.length, "thread"))]),
       h("td", null, heap()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.collections.toLocaleString("en")), h("small", null, rate(gc.collections)), gc.seconds >= 1 && h("small", null, `in ${duration(gc.seconds * 1000)}`)] : missing()),
       h("td.numeric", null, gc ? [h("span.value", null, gc.allocation_failures.toLocaleString("en")), h("small", null, rate(gc.allocation_failures))] : missing()),
       // Without -l HotSpot does not name lock owners, so these two can be too low.
-      h("td.numeric", null, h("span.value", null, new Set(contended.flatMap((m) => m.blocked)).size.toLocaleString("en")), !d.shows_synchronizers && h("small", null, "without -l")),
-      h("td.numeric", null, h("span.value", null, contended.length.toLocaleString("en"))),
+      h("td.numeric", null, d.shows_locks ? [h("span.value", null, new Set(contended.flatMap((m) => m.blocked)).size.toLocaleString("en")), withoutL && h("small", null, "without -l")] : missing()),
+      h("td.numeric", null, d.shows_locks ? h("span.value", null, contended.length.toLocaleString("en")) : missing()),
     );
   });
   return h(
@@ -55,7 +57,7 @@ export function dumpList() {
       "p",
       null,
       "Runnable counts the Runnable severity, as on the severity strip. Blocked on a lock counts threads queued on a lock the dump names, as in Monitors, so it can differ from the strip. Collections and allocation failures come from the recent history each dump keeps, so the time they cover differs.",
-      state.dumps.some((d) => !d.shows_synchronizers) && " A dump taken without jstack -l does not name some lock owners, so its lock figures can be too low.",
+      state.dumps.some((d) => !d.shows_synchronizers && d.format !== "dumptofile") && " A dump taken without jstack -l does not name some lock owners, so its lock figures can be too low.",
     ),
     h(
       "table.plain.figures.dumps",
@@ -107,7 +109,7 @@ export function states(d) {
     "div.page.wide",
     null,
     heading("Thread states"),
-    h("p", null, "State is Parked's grouping of what the dump says; the last column shows the dump's own words. A javacore writes CW for a sleeping thread too, so Parked counts it as Sleeping when its top Java frame is in Thread.sleep. Severity is what Parked concludes from the state, the stack, and the locks, so the two can differ. A thread that needs a lock another thread holds is Blocked, even if its state is Parked or Waiting. A thread with no Java stack counts as No Java stack, whatever its state. Threads in a deadlock are Deadlocked."),
+    h("p", null, "State is Parked's grouping of what the dump says; the last column shows the dump's own words. A javacore writes CW for a sleeping thread too, so Parked counts it as Sleeping when its top Java frame is in Thread.sleep. Severity is what Parked concludes from the state, the stack, and the locks, so the two can differ. A thread that needs a lock another thread holds is Blocked, even if its state is Parked or Waiting. A thread with no Java stack counts as No Java stack, whatever its state. Threads in a deadlock are Deadlocked. Unknown means the dump gives no state and the stack proves no wait: the thread may be running or blocked."),
     h(
       "table.plain.figures.states",
       null,
@@ -124,7 +126,7 @@ const TOP = 15;
 export function cpu(d) {
   const timed = d.threads.flatMap((t, index) => (t.cpu_ms === null ? [] : [{ ...t, index }])).sort((a, b) => b.cpu_ms - a.cpu_ms);
   if (!timed.length) {
-    return h("div.page", null, h("section.finding", null, h("h2", null, "This dump has no CPU times"), h("p", null, "IBM and OpenJ9 javacores record the CPU time of each thread. HotSpot dumps from jstack or jcmd include it from JDK 11.")));
+    return h("div.page", null, h("section.finding", null, h("h2", null, "This dump has no CPU times"), h("p", null, "IBM and OpenJ9 javacores record the CPU time of each thread. HotSpot dumps from jstack or jcmd Thread.print include it from JDK 11." + (d.format === "dumptofile" ? " Thread.dump_to_file does not." : ""))));
   }
   const top = timed.slice(0, TOP);
   const rest = timed.slice(TOP);

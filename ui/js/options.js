@@ -15,8 +15,14 @@ export function applyColours(colours) {
   for (const [s] of SEVERITIES) paint(document.documentElement, s, colours[s], defaults[s]);
 }
 
-/** Stub: theme is "system", "light" or "dark". */
-export function applyTheme(theme) {}
+const dark = matchMedia("(prefers-color-scheme: dark)");
+let theme = "system";
+export function applyTheme(value) {
+  theme = value;
+  document.documentElement.dataset.theme = value === "system" ? (dark.matches ? "dark" : "light") : value;
+}
+// Registered once: applyTheme runs on every response of the backend.
+dark.addEventListener("change", () => applyTheme(theme));
 
 /** Only frames confirmed to exist in WebSphere. Top frame first. */
 const WEBSPHERE = [
@@ -38,7 +44,7 @@ export function openOptions() {
 
   const colours = SEVERITIES.map(([s, label]) => {
     const sample = h(`span.tag.${s}`, null, label);
-    const input = h("input", { type: "color", id: `colour-${s}`, name: s, value: state.settings.colors[s] ?? defaults[s][0], autofocus: s === SEVERITIES[0][0], oninput: () => preview() });
+    const input = h("input", { type: "color", id: `colour-${s}`, name: s, value: state.settings.colors[s] ?? defaults[s][0], oninput: () => preview() });
     const reset = h("button", { type: "button", "aria-label": `Reset ${label} colour`, onclick: () => ((input.value = defaults[s][0]), preview(), input.focus()) }, "Reset");
     function preview() {
       paint(sample, s, input.value, defaults[s]);
@@ -46,6 +52,11 @@ export function openOptions() {
     }
     preview();
     return h("div.colour", null, h("label", { for: input.id }, label), input, h("span", null, sample), reset);
+  });
+
+  const themes = [["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([value, label]) => {
+    const current = state.settings.theme === value;
+    return h("label.check", null, h("input", { type: "radio", name: "theme", value, checked: current, autofocus: current }), label);
   });
 
   const path = h("p.folder");
@@ -129,11 +140,13 @@ export function openOptions() {
     }),
     colors: Object.fromEntries(SEVERITIES.map(([s]) => [s, dialog.querySelector(`#colour-${s}`).value]).filter(([s, v]) => v !== defaults[s][0])),
     directory,
+    theme: dialog.querySelector('[name="theme"]:checked').value,
   });
 
   const fields = h(
     "fieldset",
     null,
+    h("section", null, h("h3", null, "Theme"), h("p.hint", null, "System follows your operating system."), h("div.themes", { role: "radiogroup", "aria-label": "Theme" }, themes)),
     h("section", null, h("h3", null, "Severity colours"), h("p.hint", null, "Text turns white or black to stay readable."), colours),
     h("section", null, h("h3", null, "Default folder"), h("p.hint", null, "Where Open dumps starts."), path, h("div.actions", null, choose, clear)),
     h("section", null, h("h3", null, "Stack patterns"), h("p.hint", { id: "frames-hint" }, HINT), none, list, h("div.actions", null, add, websphere), added),

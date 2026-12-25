@@ -15,6 +15,8 @@ export const state = {
   hits: null, // Set of thread indexes, or null without a query
   picked: null, // { dump, index }
   sort: null,
+  compareSort: null, // its own: the columns of Compare are not those of Threads
+  flame: false, // Threads as a flame graph
   excluded: new Set(), // dumps left out of the comparison
   comparison: null,
   compareMonitors: false,
@@ -190,7 +192,16 @@ function renderRail() {
         );
       }),
     ),
-    state.dumps.length > 0 && h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: report }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+    state.dumps.length > 0 && [
+      h("button.quiet", { "data-key": "report", disabled: !compared().length, onclick: () => report("html") }, icon("report"), compared().length < state.dumps.length ? `Export ${compared().length} of ${state.dumps.length}` : "Export report"),
+      h(
+        "div.formats",
+        null,
+        ["CSV", "JSON"].map((name) =>
+          h("button.quiet", { "data-key": `report-${name}`, "aria-label": `Export as ${name}`, title: name === "CSV" && "One row per thread and dump", disabled: !compared().length, onclick: () => report(name.toLowerCase()) }, name),
+        ),
+      ),
+    ],
     h("button.quiet", { "data-key": "options", disabled: state.busy || !state.settings, onclick: openOptions }, icon("options"), "Options"),
   );
 }
@@ -203,12 +214,14 @@ async function include(id, on) {
   renderInspector();
 }
 
-async function report() {
+const EXPORTS = { html: ["Report", "The report"], csv: ["CSV", "The CSV file"], json: ["JSON", "The JSON file"] };
+async function report(format) {
+  const [saved, unsaved] = EXPORTS[format];
   try {
-    const path = await api.exportReport(compared().map((d) => d.id));
-    if (path) state.message = { kind: "done", text: `Report saved to ${path}` };
+    const path = await api.exportReport(compared().map((d) => d.id), format);
+    if (path) state.message = { kind: "done", text: `${saved} saved to ${path}` };
   } catch (error) {
-    state.message = { kind: "error", text: `The report was not saved: ${error}` };
+    state.message = { kind: "error", text: `${unsaved} was not saved: ${error}` };
   }
   renderNotice();
 }
@@ -251,9 +264,11 @@ function renderStrip() {
     // Built once per dump, so that tearing a band can be animated.
     const n = counts(d);
     stripFor = d;
+    // Unknown has a band only when the dump has such a thread; torn without one, it would empty the list.
+    if (!n.unknown) state.torn.delete("unknown");
     fill(
       strip,
-      SEVERITIES.map(([s, label]) =>
+      SEVERITIES.filter(([s]) => s !== "unknown" || n[s]).map(([s, label]) =>
         h(`button.band.${s}`, { "data-severity": s, "data-key": `band-${s}`, disabled: !n[s], vars: { "flex-grow": n[s] }, onclick: () => tear(s) }, h("b", null, n[s].toLocaleString("en")), h("span", null, label)),
       ),
     );
@@ -271,6 +286,7 @@ function tear(severity) {
   renderTabs();
   renderStrip();
   renderView();
+  renderInspector(); // the view may have become Threads in Flame mode
 }
 
 function renderView() {
@@ -281,7 +297,7 @@ function renderView() {
 
 export function renderInspector() {
   const panel = $("inspector");
-  panel.hidden = !state.dumps.length || !VIEWS[state.view].inspector;
+  panel.hidden = !state.dumps.length || !VIEWS[state.view].inspector || (state.view === "threads" && state.flame);
   if (!panel.hidden) inspector(panel);
 }
 
@@ -318,5 +334,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+applyTheme("system"); // before the settings arrive, so a dark desktop gets no white flash
 render();
 load(api.startup());
